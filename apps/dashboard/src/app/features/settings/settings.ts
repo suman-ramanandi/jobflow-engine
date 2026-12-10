@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Api, errorMessage } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { RelativeTimePipe } from '../../core/format';
-import type { AuditEntry, Member, Role } from '../../core/models';
+import type { AuditEntry, Invitation, Member, Role } from '../../core/models';
 import { UiService } from '../../core/ui.service';
 import { JsonBlock } from '../../shared/json-block';
 
@@ -126,27 +126,74 @@ const RANK: Record<Role, number> = { VIEWER: 0, DEVELOPER: 1, ADMIN: 2, OWNER: 3
 
       @case ('members') {
         <section class="card mb-4 p-4">
-          <h2 class="mb-2 text-sm font-semibold">Add a member</h2>
+          <h2 class="mb-2 text-sm font-semibold">Invite someone</h2>
           <div class="flex flex-wrap gap-2">
             <input
               class="input max-w-xs"
               type="email"
               [(ngModel)]="newEmail"
               placeholder="teammate@example.com"
+              aria-label="Email to invite"
             />
-            <select class="input max-w-40" [(ngModel)]="newRole">
+            <select class="input max-w-40" [(ngModel)]="newRole" aria-label="Role">
               @for (role of grantable(); track role) {
                 <option [value]="role">{{ role.toLowerCase() }}</option>
               }
             </select>
-            <button class="btn-primary" (click)="addMember()" [disabled]="!newEmail.trim()">
-              Add
+            <button class="btn-primary" (click)="invite()" [disabled]="!newEmail.trim()">
+              Send invite
             </button>
           </div>
           <p class="muted mt-1 text-xs">
-            They need a JobFlow account already; there are no email invites.
+            The link works once. They sign in or create an account with that email to accept.
           </p>
+          @if (lastLink(); as link) {
+            <div class="mt-3 rounded-md bg-zinc-100 p-2 text-xs dark:bg-zinc-800">
+              <p class="mb-1">
+                {{
+                  lastEmailSent()
+                    ? 'Email sent. You can also share the link:'
+                    : 'Email is not configured, so share this link yourself:'
+                }}
+              </p>
+              <div class="flex items-center gap-2">
+                <code class="truncate" data-testid="invite-link">{{ link }}</code>
+                <button class="btn-ghost text-xs" (click)="copy(link)">Copy</button>
+              </div>
+            </div>
+          }
         </section>
+
+        @if (invitations().length) {
+          <section class="card mb-4 overflow-hidden">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Pending invitation</th>
+                  <th>Role</th>
+                  <th>Invited by</th>
+                  <th>Expires</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (inv of invitations(); track inv.id) {
+                  <tr>
+                    <td>{{ inv.email }}</td>
+                    <td class="muted">{{ inv.role.toLowerCase() }}</td>
+                    <td class="muted">{{ inv.invitedBy.name }}</td>
+                    <td class="muted whitespace-nowrap">{{ inv.expiresAt | date: 'medium' }}</td>
+                    <td class="text-right">
+                      <button class="btn-ghost text-xs text-red-600" (click)="revoke(inv)">
+                        Revoke
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </section>
+        }
 
         <section class="card overflow-hidden">
           <table class="table">
@@ -314,6 +361,9 @@ await jobflow.jobs.create({ queue: 'email', name: 'welcome-email', payload: { to
 
   protected readonly tab = signal<Tab>('organization');
   protected readonly members = signal<Member[]>([]);
+  protected readonly invitations = signal<Invitation[]>([]);
+  protected readonly lastLink = signal<string | null>(null);
+  protected readonly lastEmailSent = signal(false);
   protected readonly audit = signal<AuditEntry[]>([]);
   protected readonly auditCursor = signal<string | null>(null);
   protected readonly expanded = signal<string | null>(null);
@@ -367,24 +417,47 @@ await jobflow.jobs.create({ queue: 'email', name: 'welcome-email', payload: { to
 
   private async loadMembers(): Promise<void> {
     try {
-      this.members.set(await this.api.get<Member[]>('/organizations/current/members'));
+      const [members, invitations] = await Promise.all([
+        this.api.get<Member[]>('/organizations/current/members'),
+        this.api.get<Invitation[]>('/organizations/current/invitations'),
+      ]);
+      this.members.set(members);
+      this.invitations.set(invitations);
     } catch (err) {
       this.ui.error(errorMessage(err));
     }
   }
 
-  protected async addMember(): Promise<void> {
+  protected async invite(): Promise<void> {
     try {
-      await this.api.post('/organizations/current/members', {
-        email: this.newEmail.trim(),
+      const email = this.newEmail.trim();
+      const created = await this.api.post<Invitation>('/organizations/current/invitations', {
+        email,
         role: this.newRole,
       });
-      this.ui.toast(`Added ${this.newEmail}`);
+      this.lastLink.set(created.link ?? null);
+      this.lastEmailSent.set(created.emailSent ?? false);
+      this.ui.toast(created.emailSent ? `Invitation sent to ${email}` : 'Invitation created');
       this.newEmail = '';
       await this.loadMembers();
     } catch (err) {
       this.ui.error(errorMessage(err));
     }
+  }
+
+  protected async revoke(invitation: Invitation): Promise<void> {
+    try {
+      await this.api.delete(`/organizations/current/invitations/${invitation.id}`);
+      this.ui.toast(`Invitation for ${invitation.email} revoked`);
+      await this.loadMembers();
+    } catch (err) {
+      this.ui.error(errorMessage(err));
+    }
+  }
+
+  protected async copy(text: string): Promise<void> {
+    await navigator.clipboard.writeText(text);
+    this.ui.toast('Link copied');
   }
 
   protected async changeRole(member: Member, role: Role): Promise<void> {

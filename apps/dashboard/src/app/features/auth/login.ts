@@ -44,7 +44,10 @@ import { AuthLayout } from './auth-layout';
       </form>
       <p class="muted mt-6 text-center text-sm">
         New here?
-        <a routerLink="/register" class="font-medium text-indigo-600 dark:text-indigo-400"
+        <a
+          routerLink="/register"
+          queryParamsHandling="preserve"
+          class="font-medium text-indigo-600 dark:text-indigo-400"
           >Create an account</a
         >
       </p>

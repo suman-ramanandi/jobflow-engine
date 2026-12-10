@@ -310,6 +310,18 @@ export interface Member {
   user: { id: string; email: string; name: string; lastLoginAt: string | null };
 }
 
+export interface Invitation {
+  id: string;
+  email: string;
+  role: Role;
+  expiresAt: string;
+  createdAt: string;
+  invitedBy: { id: string; name: string; email: string };
+  /** Only present in the response that created it. */
+  link?: string;
+  emailSent?: boolean;
+}
+
 export interface AuditEntry {
   id: string;
   actorType: 'USER' | 'API_KEY' | 'SYSTEM';
