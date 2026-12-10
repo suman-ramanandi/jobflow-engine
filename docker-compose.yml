@@ -1,0 +1,173 @@
+# Full stack: docker compose up -d --build
+# Needs a .env next to this file (copy .env.example and fill in the secrets).
+
+x-server: &server
+  image: jobflow-server:${JOBFLOW_VERSION:-local}
+  build:
+    context: .
+    dockerfile: infrastructure/docker/server.Dockerfile
+    target: runtime
+  restart: unless-stopped
+  environment: &server-env
+    NODE_ENV: production
+    DATABASE_URL: postgresql://${POSTGRES_USER:-jobflow}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-jobflow}?schema=public
+    REDIS_URL: redis://redis:6379
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jobflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-jobflow}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # BullMQ needs noeviction: an evicted key is a lost job or lock.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *server
+    restart: 'no'
+    working_dir: /app/packages/db
+    command: ['node_modules/.bin/prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *server
+    command: ['node', 'apps/api/dist/main.js']
+    environment:
+      <<: *server-env
+      API_PORT: 3000
+      CORS_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET in .env}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-14}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # nginx is one hop; add one for each proxy in front of it (2 behind Caddy).
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      JOBFLOW_MAX_PAYLOAD_BYTES: ${JOBFLOW_MAX_PAYLOAD_BYTES:-262144}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/v1/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  worker:
+    <<: *server
+    command: ['node', 'apps/worker/dist/main.js']
+    # Gives in-flight jobs time to finish on `docker compose stop`.
+    stop_grace_period: 45s
+    environment:
+      <<: *server-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-10}
+      WORKER_QUEUES: ${WORKER_QUEUES:-}
+      WORKER_SHUTDOWN_TIMEOUT_MS: ${WORKER_SHUTDOWN_TIMEOUT_MS:-30000}
+      JOBFLOW_HANDLER_MODULES: ${JOBFLOW_HANDLER_MODULES:-/app/examples/dist/handlers/index.js}
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      JOBFLOW_URL: http://api:3000
+      JOBFLOW_API_KEY: ${JOBFLOW_API_KEY:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:9464/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  scheduler:
+    <<: *server
+    command: ['node', 'apps/scheduler/dist/main.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:9465/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  web:
+    image: jobflow-dashboard:${JOBFLOW_VERSION:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/dashboard.Dockerfile
+    restart: unless-stopped
+    ports:
+      - '${PUBLIC_HTTP_PORT:-8080}:80'
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Catches mail from the example email worker. UI on http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8025:8025'
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ['monitoring']
+    restart: unless-stopped
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - '127.0.0.1:9090:9090'
+
+volumes:
+  postgres-data:
+  redis-data:
+  prometheus-data:

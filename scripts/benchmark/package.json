@@ -1,0 +1,18 @@
+{
+  "name": "@jobflow/benchmark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Load generator that measures JobFlow throughput and latency end to end",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/run.js"
+  },
+  "dependencies": {
+    "@jobflow/sdk": "workspace:*",
+    "@jobflow/worker": "workspace:*"
+  },
+  "devDependencies": {
+    "@jobflow/config": "workspace:*"
+  }
+}

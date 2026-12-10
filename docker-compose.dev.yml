@@ -1,0 +1,119 @@
+# Development stack with hot reload:
+#   docker compose -f docker-compose.dev.yml up --build
+# Source folders are mounted into the containers and run in watch mode. Dependencies
+# live in the image, so rebuild (--build) after changing a package.json.
+# Prefer running Node on the host? `docker compose -f docker-compose.dev.yml up postgres redis mailpit`
+# and use the pnpm dev:* scripts instead.
+
+x-dev: &dev
+  build:
+    context: .
+    dockerfile: infrastructure/docker/server.Dockerfile
+    target: dev
+  image: jobflow-server:dev
+  environment: &dev-env
+    NODE_ENV: development
+    DATABASE_URL: postgresql://jobflow:jobflow@postgres:5432/jobflow?schema=public
+    REDIS_URL: redis://redis:6379
+    LOG_LEVEL: debug
+  volumes:
+    - ./apps/api/src:/app/apps/api/src
+    - ./apps/worker/src:/app/apps/worker/src
+    - ./apps/scheduler/src:/app/apps/scheduler/src
+    - ./packages/shared/src:/app/packages/shared/src
+    - ./packages/db/src:/app/packages/db/src
+    - ./packages/db/prisma:/app/packages/db/prisma
+    - ./examples/src:/app/examples/src
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: jobflow
+      POSTGRES_PASSWORD: jobflow
+      POSTGRES_DB: jobflow
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U jobflow']
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - '127.0.0.1:8025:8025'
+      - '127.0.0.1:1025:1025'
+
+  api:
+    <<: *dev
+    command: >
+      sh -c "pnpm --filter @jobflow/db exec prisma migrate deploy &&
+             pnpm --parallel --filter @jobflow/shared --filter @jobflow/db --filter @jobflow/api run dev"
+    environment:
+      <<: *dev-env
+      CORS_ORIGINS: http://localhost:4200
+      JWT_ACCESS_SECRET: dev-access-secret-not-for-production-use
+      JWT_REFRESH_SECRET: dev-refresh-secret-not-for-production-use
+    ports:
+      - '127.0.0.1:3000:3000'
+
+  worker:
+    <<: *dev
+    command: >
+      sh -c "pnpm --filter @jobflow/examples run build &&
+             (pnpm --filter @jobflow/examples exec tsc -p tsconfig.json --watch --preserveWatchOutput &
+              pnpm --filter @jobflow/worker run dev)"
+    environment:
+      <<: *dev-env
+      JOBFLOW_HANDLER_MODULES: /app/examples/dist/handlers/index.js
+      SMTP_URL: smtp://mailpit:1025
+    depends_on:
+      api:
+        condition: service_started
+
+  scheduler:
+    <<: *dev
+    command: ['pnpm', '--filter', '@jobflow/scheduler', 'run', 'dev']
+    depends_on:
+      api:
+        condition: service_started
+
+  dashboard:
+    image: node:22-bookworm-slim
+    working_dir: /app
+    command: >
+      sh -c "corepack enable && pnpm install --frozen-lockfile --filter @jobflow/dashboard &&
+             pnpm --filter @jobflow/dashboard exec ng serve --host 0.0.0.0 --proxy-config proxy.docker.json"
+    environment:
+      CI: 'true'
+    volumes:
+      - .:/app
+      - dashboard-node-modules:/app/node_modules
+      - dashboard-app-node-modules:/app/apps/dashboard/node_modules
+    ports:
+      - '127.0.0.1:4200:4200'
+    depends_on:
+      - api
+
+volumes:
+  postgres-dev:
+  dashboard-node-modules:
+  dashboard-app-node-modules:

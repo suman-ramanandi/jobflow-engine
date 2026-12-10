@@ -1,0 +1,22 @@
+packages:
+  - apps/*
+  - packages/*
+  - examples
+  - scripts/benchmark
+  - tests
+
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - prisma
+  - esbuild
+  - lmdb
+  - msgpackr-extract
+  - '@parcel/watcher'
+  - sharp
+
+# Transitive fixes for advisories that the direct dependencies haven't picked up yet.
+overrides:
+  ws@>=8.0.0 <8.23.0: ^8.23.2
+  effect@<3.22.1: ^3.22.1
+  deepmerge-ts@<8.0.0: ^8.0.0

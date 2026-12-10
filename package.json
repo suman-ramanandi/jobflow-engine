@@ -1,0 +1,35 @@
+{
+  "name": "jobflow-engine",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter './packages/**' --filter './apps/**' run build",
+    "build:packages": "pnpm -r --filter './packages/**' run build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "test:integration": "pnpm -r --workspace-concurrency=1 run test:integration",
+    "db:migrate": "pnpm --filter @jobflow/db run migrate:deploy",
+    "db:seed": "pnpm --filter @jobflow/api run seed:demo",
+    "dev:api": "pnpm --filter @jobflow/api run dev",
+    "dev:worker": "pnpm --filter @jobflow/worker run dev",
+    "dev:scheduler": "pnpm --filter @jobflow/scheduler run dev",
+    "dev:dashboard": "pnpm --filter @jobflow/dashboard run start",
+    "benchmark": "pnpm --filter @jobflow/benchmark run start"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^22.19.0",
+    "eslint": "^9.39.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0"
+  }
+}

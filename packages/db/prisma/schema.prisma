@@ -1,0 +1,376 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  VIEWER
+}
+
+enum JobStatus {
+  WAITING
+  DELAYED
+  ACTIVE
+  COMPLETED
+  FAILED
+  RETRYING
+  CANCELLED
+  STALLED
+}
+
+enum ExecutionStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+  TIMED_OUT
+  STALLED
+  CANCELLED
+}
+
+enum BackoffType {
+  FIXED
+  EXPONENTIAL
+  CUSTOM
+}
+
+enum WorkerStatus {
+  ONLINE
+  DRAINING
+  OFFLINE
+}
+
+enum ActorType {
+  USER
+  API_KEY
+  SYSTEM
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  name         String
+  passwordHash String
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  memberships   OrganizationMember[]
+  refreshTokens RefreshToken[]
+  apiKeys       ApiKey[]
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members      OrganizationMember[]
+  applications Application[]
+  queues       Queue[]
+  jobs         Job[]
+  schedules    Schedule[]
+  apiKeys      ApiKey[]
+  auditLogs    AuditLog[]
+  workers      Worker[]
+}
+
+model OrganizationMember {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  userId         String     @db.Uuid
+  role           MemberRole
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+// Refresh tokens are rotated on every use. All tokens issued from one login share
+// a familyId so that reuse of an already-rotated token can revoke the whole chain.
+model RefreshToken {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  organizationId String    @db.Uuid
+  familyId       String    @db.Uuid
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  replacedById   String?   @db.Uuid
+  userAgent      String?
+  ipAddress      String?
+  createdAt      DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+}
+
+model Application {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  slug           String
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  apiKeys      ApiKey[]
+  queues       Queue[]
+  jobs         Job[]
+  schedules    Schedule[]
+
+  @@unique([organizationId, slug])
+}
+
+model ApiKey {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  applicationId  String    @db.Uuid
+  name           String
+  prefix         String    @unique
+  keyHash        String
+  createdById    String?   @db.Uuid
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([applicationId])
+}
+
+model Queue {
+  id                     String      @id @default(uuid()) @db.Uuid
+  organizationId         String      @db.Uuid
+  applicationId          String      @db.Uuid
+  name                   String
+  description            String?
+  isPaused               Boolean     @default(false)
+  concurrency            Int         @default(10)
+  rateLimitMax           Int?
+  rateLimitDurationMs    Int?
+  defaultMaxAttempts     Int         @default(3)
+  backoffType            BackoffType @default(EXPONENTIAL)
+  backoffDelayMs         Int         @default(1000)
+  backoffMaxDelayMs      Int         @default(300000)
+  backoffJitter          Float       @default(0.2)
+  backoffCustomDelaysMs  Int[]       @default([])
+  defaultTimeoutMs       Int         @default(60000)
+  completedRetentionDays Int         @default(7)
+  failedRetentionDays    Int         @default(30)
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  jobs         Job[]
+  schedules    Schedule[]
+
+  @@unique([applicationId, name])
+  @@index([organizationId])
+}
+
+model Job {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @db.Uuid
+  applicationId    String    @db.Uuid
+  queueId          String    @db.Uuid
+  scheduleId       String?   @db.Uuid
+  replayOfId       String?   @db.Uuid
+  name             String
+  payload          Json
+  result           Json?
+  status           JobStatus
+  priority         Int       @default(0)
+  attempts         Int       @default(0)
+  maxAttempts      Int
+  timeoutMs        Int
+  backoff          Json
+  delayMs          Int       @default(0)
+  scheduledFor     DateTime?
+  idempotencyKey   String?
+  errorMessage     String?
+  errorStack       String?
+  workerId         String?   @db.Uuid
+  enqueuedAt       DateTime?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  failedAt         DateTime?
+  cancelledAt      DateTime?
+  durationMs       Int?
+  deadLetteredAt   DateTime?
+  deadLetterReason String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application  Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  queue        Queue          @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  schedule     Schedule?      @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  executions   JobExecution[]
+  events       JobEvent[]
+
+  @@index([organizationId, createdAt(sort: Desc), id])
+  @@index([organizationId, status, createdAt(sort: Desc)])
+  @@index([queueId, status, createdAt(sort: Desc)])
+  @@index([organizationId, deadLetteredAt(sort: Desc)])
+  @@index([scheduleId, createdAt(sort: Desc)])
+  @@index([status, enqueuedAt])
+}
+
+model JobExecution {
+  id             String          @id @default(uuid()) @db.Uuid
+  jobId          String          @db.Uuid
+  organizationId String          @db.Uuid
+  attempt        Int
+  workerId       String?         @db.Uuid
+  status         ExecutionStatus
+  startedAt      DateTime
+  finishedAt     DateTime?
+  durationMs     Int?
+  errorMessage   String?
+  errorStack     String?
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, startedAt])
+  @@index([organizationId, startedAt(sort: Desc)])
+  @@index([workerId, status])
+}
+
+model JobEvent {
+  id             BigInt   @id @default(autoincrement())
+  organizationId String   @db.Uuid
+  jobId          String?  @db.Uuid
+  queueId        String?  @db.Uuid
+  workerId       String?  @db.Uuid
+  type           String
+  payload        Json
+  createdAt      DateTime @default(now())
+
+  job Job? @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([jobId, createdAt])
+  @@index([organizationId, type, createdAt(sort: Desc)])
+}
+
+// Written in the same transaction as the state change it describes, then relayed to
+// Redis pub/sub by the API's outbox relay. See docs/adr/0004-transactional-outbox.md.
+model OutboxEvent {
+  id             BigInt    @id @default(autoincrement())
+  organizationId String?   @db.Uuid
+  type           String
+  payload        Json
+  attempts       Int       @default(0)
+  publishedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([publishedAt, id])
+}
+
+model Worker {
+  id              String       @id @db.Uuid
+  organizationId  String?      @db.Uuid
+  name            String
+  hostname        String
+  pid             Int
+  version         String
+  status          WorkerStatus
+  queueIds        String[]     @db.Uuid
+  concurrency     Int
+  activeJobs      Int          @default(0)
+  processedCount  Int          @default(0)
+  failedCount     Int          @default(0)
+  cpuPercent      Float?
+  memoryRssMb     Float?
+  startedAt       DateTime     @default(now())
+  lastHeartbeatAt DateTime     @default(now())
+  stoppedAt       DateTime?
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([status, lastHeartbeatAt])
+  @@index([organizationId])
+}
+
+model Schedule {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  applicationId  String    @db.Uuid
+  queueId        String    @db.Uuid
+  name           String
+  jobName        String
+  payload        Json
+  jobOptions     Json      @default("{}")
+  cronExpression String?
+  timezone       String    @default("UTC")
+  runAt          DateTime?
+  isPaused       Boolean   @default(false)
+  nextRunAt      DateTime?
+  lastRunAt      DateTime?
+  lastJobId      String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  queue        Queue        @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  jobs         Job[]
+
+  @@unique([queueId, name])
+  @@index([organizationId])
+}
+
+model AuditLog {
+  id             BigInt    @id @default(autoincrement())
+  organizationId String    @db.Uuid
+  actorType      ActorType
+  actorId        String?
+  action         String
+  resourceType   String
+  resourceId     String?
+  metadata       Json      @default("{}")
+  ipAddress      String?
+  userAgent      String?
+  requestId      String?
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, resourceType, resourceId])
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  applicationId  String   @db.Uuid
+  key            String
+  requestHash    String
+  jobId          String   @db.Uuid
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@unique([applicationId, key])
+  @@index([expiresAt])
+}
