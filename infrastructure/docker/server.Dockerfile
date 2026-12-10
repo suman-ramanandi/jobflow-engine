@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # One image for the API, worker and scheduler. Compose picks the command.
 
-FROM node:22-bookworm-slim AS base
+FROM node:25-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
