@@ -254,6 +254,7 @@ model JobExecution {
 
   @@index([jobId, startedAt])
   @@index([organizationId, startedAt(sort: Desc)])
+  @@index([organizationId, finishedAt])
   @@index([workerId, status])
 }
 
