@@ -59,10 +59,14 @@ Tracks the initial build against the project spec. Updated at the end of each ph
 - README, architecture with diagrams, ADRs, API notes, VPS deployment guide,
   development guide, contributing and security policy
 
+## Hardening (in progress, see docs/FINAL_AUDIT.md)
+
+- Organization invitations: hashed single-use tokens, expiry, revocation, email via
+  SMTP, invite page in the dashboard
+
 ## Not done yet
 
 - OpenTelemetry tracing
-- Email invitations for members
 - Postgres row-level security as a second isolation layer
 - Playwright end-to-end tests in CI (the dashboard was smoke tested with Playwright by
   hand during the build)

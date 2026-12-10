@@ -69,6 +69,10 @@ services:
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       JOBFLOW_MAX_PAYLOAD_BYTES: ${JOBFLOW_MAX_PAYLOAD_BYTES:-262144}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      PUBLIC_URL: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      # Mailpit catches these locally; point it at a real SMTP server in production.
+      SMTP_URL: ${COMPOSE_SMTP_URL:-smtp://mailpit:1025}
+      MAIL_FROM: ${MAIL_FROM:-JobFlow <no-reply@jobflow.local>}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -98,7 +102,7 @@ services:
       WORKER_QUEUES: ${WORKER_QUEUES:-}
       WORKER_SHUTDOWN_TIMEOUT_MS: ${WORKER_SHUTDOWN_TIMEOUT_MS:-30000}
       JOBFLOW_HANDLER_MODULES: ${JOBFLOW_HANDLER_MODULES:-/app/examples/dist/handlers/index.js}
-      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      SMTP_URL: ${COMPOSE_SMTP_URL:-smtp://mailpit:1025}
       JOBFLOW_URL: http://api:3000
       JOBFLOW_API_KEY: ${JOBFLOW_API_KEY:-}
     depends_on:

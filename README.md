@@ -237,8 +237,6 @@ docs/           architecture, ADRs, API notes, deployment
   has its own `WORKER_CONCURRENCY` per queue; the lower of the two wins.
 - Handler timeouts abort the signal and fail the job; they can't stop code that
   ignores the signal.
-- Members are added by email and must already have an account. There are no email
-  invitations.
 - The Docker images are built and smoke-tested in CI; the Compose stack has not been
   load tested in a production setting.
 
