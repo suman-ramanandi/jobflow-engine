@@ -6,6 +6,7 @@ import {
   auth,
   createTenant,
   eventually,
+  joinAs,
   startApi,
   startWorker,
   type RunningApi,
@@ -316,6 +317,56 @@ describe('job lifecycle through the SDK, API and a worker', () => {
     } finally {
       socket.disconnect();
     }
+  });
+
+  function connect(token: string): Promise<Socket> {
+    const socket = io(api.baseUrl, {
+      auth: { token },
+      transports: ['websocket'],
+      reconnection: false,
+    });
+    return new Promise((resolve, reject) => {
+      socket.on('connect', () => resolve(socket));
+      socket.on('connect_error', reject);
+    });
+  }
+
+  it("does not stream one organization's events to another", async () => {
+    const other = await createTenant(api.http);
+    const outsider = await connect(other.token);
+    const insider = await connect(tenant.token);
+    try {
+      const leaked: string[] = [];
+      outsider.on('event', (e: { data: { jobId?: string } }) => leaked.push(e.data.jobId ?? ''));
+      // Even asking for this tenant's queue by id must not widen the room.
+      await outsider.emitWithAck('subscribe', { queueIds: [tenant.queueId] });
+      const done = new Promise<void>((resolve) =>
+        insider.on('event', (e: { type: string }) => e.type === 'job.completed' && resolve()),
+      );
+      const job = await client.jobs.create({ queue: 'default', name: 'echo', payload: {} });
+      await done;
+      expect(leaked).not.toContain(job.id);
+    } finally {
+      outsider.disconnect();
+      insider.disconnect();
+    }
+  });
+
+  it("closes a member's live connection as soon as they are removed", async () => {
+    const member = await joinAs(api.http, tenant.token, tenant.organizationId, 'VIEWER');
+    const socket = await connect(member.token);
+    const revoked = new Promise<string>((resolve) => {
+      socket.on('access_revoked', () => resolve('access_revoked'));
+    });
+    const closed = new Promise<string>((resolve) => socket.on('disconnect', (r) => resolve(r)));
+
+    await request(api.http)
+      .delete(`/api/v1/organizations/current/members/${member.memberId}`)
+      .set(auth(tenant.token))
+      .expect(204);
+
+    expect(await revoked).toBe('access_revoked');
+    expect(await closed).toBe('io server disconnect');
   });
 
   it('refuses WebSocket connections without a valid token', async () => {

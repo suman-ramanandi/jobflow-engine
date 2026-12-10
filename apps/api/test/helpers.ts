@@ -43,6 +43,30 @@ export async function register(http: App, overrides: { email?: string; name?: st
   };
 }
 
+/** Adds a fresh user to the owner's organization and returns a token scoped to it. */
+export async function joinAs(http: App, ownerToken: string, organizationId: string, role: string) {
+  const user = await register(http);
+  const added = await request(http)
+    .post('/api/v1/organizations/current/members')
+    .set(auth(ownerToken))
+    .send({ email: user.email, role })
+    .expect(201);
+  const login = await request(http)
+    .post('/api/v1/auth/login')
+    .send({ email: user.email, password: 'correct-horse-battery' })
+    .expect(200);
+  const switched = await request(http)
+    .post('/api/v1/auth/switch-organization')
+    .set(auth(login.body.data.accessToken))
+    .send({ organizationId })
+    .expect(200);
+  return {
+    email: user.email,
+    memberId: added.body.data.id as string,
+    token: switched.body.data.accessToken as string,
+  };
+}
+
 /** A registered user with one application, one queue and an API key. */
 export async function createTenant(
   http: App,

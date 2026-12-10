@@ -2,13 +2,16 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { MemberRole, Prisma } from '@jobflow/db';
+import { ACCESS_REVOKED_CHANNEL, type Redis } from '@jobflow/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { hasRole, type UserPrincipal } from '../../common/auth/principal';
 import { PrismaService } from '../../infra/prisma.service';
+import { REDIS } from '../../infra/redis.module';
 import { AuthService } from '../auth/auth.service';
 
 const memberSelect = {
@@ -24,6 +27,7 @@ export class OrganizationsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
+    @Inject(REDIS) private readonly redis: Redis,
   ) {}
 
   async listForUser(userId: string) {
@@ -151,6 +155,10 @@ export class OrganizationsService {
         tx,
       );
     });
+    await this.redis.publish(
+      ACCESS_REVOKED_CHANNEL,
+      JSON.stringify({ userId: member.userId, organizationId: principal.organizationId }),
+    );
   }
 
   private async findMember(organizationId: string, memberId: string) {
