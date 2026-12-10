@@ -39,7 +39,12 @@ export class ApplicationsService {
     if (clash) throw new ConflictException(`An application with slug "${slug}" already exists`);
 
     const app = await this.prisma.application.create({
-      data: { organizationId: principal.organizationId, name: dto.name, slug, description: dto.description },
+      data: {
+        organizationId: principal.organizationId,
+        name: dto.name,
+        slug,
+        description: dto.description,
+      },
     });
     await this.audit.record(principal, {
       action: 'application.created',
@@ -70,15 +75,25 @@ export class ApplicationsService {
     const app = await this.get(principal, id);
     const active = await this.prisma.job.count({ where: { applicationId: id, status: 'ACTIVE' } });
     if (active > 0) {
-      throw new ConflictException(`${active} job(s) are still running; pause the queues and retry once they finish`);
+      throw new ConflictException(
+        `${active} job(s) are still running; pause the queues and retry once they finish`,
+      );
     }
 
-    const queues = await this.prisma.queue.findMany({ where: { applicationId: id }, select: { id: true } });
+    const queues = await this.prisma.queue.findMany({
+      where: { applicationId: id },
+      select: { id: true },
+    });
     await this.prisma.$transaction(async (tx) => {
       await tx.application.delete({ where: { id } });
       await this.audit.record(
         principal,
-        { action: 'application.deleted', resourceType: 'application', resourceId: id, metadata: { name: app.name } },
+        {
+          action: 'application.deleted',
+          resourceType: 'application',
+          resourceId: id,
+          metadata: { name: app.name },
+        },
         tx,
       );
     });

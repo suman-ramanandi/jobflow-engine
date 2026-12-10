@@ -18,7 +18,10 @@ async function main(): Promise<void> {
   if (!applicationId) throw new Error('Set JOBFLOW_APPLICATION_ID');
 
   await client.queues.ensure(applicationId, 'email', { concurrency: 20, defaultMaxAttempts: 5 });
-  await client.queues.ensure(applicationId, 'images', { concurrency: 4, defaultTimeoutMs: 120_000 });
+  await client.queues.ensure(applicationId, 'images', {
+    concurrency: 4,
+    defaultTimeoutMs: 120_000,
+  });
   const reports = await client.queues.ensure(applicationId, 'reports', { concurrency: 1 });
 
   const email = await client.jobs.create({
@@ -32,7 +35,10 @@ async function main(): Promise<void> {
   const thumbs = await client.jobs.create({
     queue: 'images',
     name: 'generate-thumbnails',
-    payload: { url: process.env.SAMPLE_IMAGE_URL ?? 'https://picsum.photos/1200/800', widths: [128, 640] },
+    payload: {
+      url: process.env.SAMPLE_IMAGE_URL ?? 'https://picsum.photos/1200/800',
+      widths: [128, 640],
+    },
   });
   console.log('thumbnail job', thumbs.id);
 

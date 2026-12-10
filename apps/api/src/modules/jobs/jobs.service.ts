@@ -57,7 +57,9 @@ export class JobsService {
   }
 
   async list(principal: Principal, query: ListJobsQuery) {
-    const filters: Prisma.JobWhereInput[] = [keysetWhere<Prisma.JobWhereInput>(query.cursor, query.order)];
+    const filters: Prisma.JobWhereInput[] = [
+      keysetWhere<Prisma.JobWhereInput>(query.cursor, query.order),
+    ];
     if (query.search) {
       filters.push(
         UUID_PATTERN.test(query.search)
@@ -70,7 +72,8 @@ export class JobsService {
       ...tenantScope(principal),
       ...(query.status?.length && { status: { in: query.status } }),
       ...(query.queueId && { queueId: query.queueId }),
-      ...(query.applicationId && !tenantScope(principal).applicationId && { applicationId: query.applicationId }),
+      ...(query.applicationId &&
+        !tenantScope(principal).applicationId && { applicationId: query.applicationId }),
       ...(query.scheduleId && { scheduleId: query.scheduleId }),
       ...(query.name && { name: query.name }),
       ...((query.createdFrom || query.createdTo) && {

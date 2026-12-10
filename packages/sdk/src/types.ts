@@ -1,12 +1,5 @@
 export type JobStatus =
-  | 'WAITING'
-  | 'DELAYED'
-  | 'ACTIVE'
-  | 'COMPLETED'
-  | 'FAILED'
-  | 'RETRYING'
-  | 'CANCELLED'
-  | 'STALLED';
+  'WAITING' | 'DELAYED' | 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'RETRYING' | 'CANCELLED' | 'STALLED';
 
 export type BackoffType = 'fixed' | 'exponential' | 'custom';
 

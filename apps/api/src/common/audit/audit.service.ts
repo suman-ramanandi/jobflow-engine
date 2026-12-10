@@ -16,7 +16,11 @@ export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Pass `tx` when the audited change runs in a transaction so both commit together. */
-  async record(principal: Principal, entry: AuditEntry, tx: TransactionClient = this.prisma): Promise<void> {
+  async record(
+    principal: Principal,
+    entry: AuditEntry,
+    tx: TransactionClient = this.prisma,
+  ): Promise<void> {
     const request = currentRequest();
     await tx.auditLog.create({
       data: {

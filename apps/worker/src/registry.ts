@@ -48,11 +48,19 @@ export class WorkerRegistry {
   }
 
   async heartbeat(snapshot: WorkerSnapshot): Promise<void> {
-    const previous = await this.prisma.worker.findUnique({ where: { id: this.id }, select: { status: true } });
+    const previous = await this.prisma.worker.findUnique({
+      where: { id: this.id },
+      select: { status: true },
+    });
     await this.prisma.$transaction(async (tx) => {
       await tx.worker.update({
         where: { id: this.id },
-        data: { ...snapshot, ...this.resourceUsage(), lastHeartbeatAt: new Date(), stoppedAt: null },
+        data: {
+          ...snapshot,
+          ...this.resourceUsage(),
+          lastHeartbeatAt: new Date(),
+          stoppedAt: null,
+        },
       });
       // The sweeper marked us offline (long pause, network split) but we're back.
       if (previous?.status === 'OFFLINE' && snapshot.status !== 'OFFLINE') {
@@ -60,7 +68,12 @@ export class WorkerRegistry {
           type: 'worker.online',
           organizationId: this.organizationId,
           workerId: this.id,
-          data: { workerId: this.id, name: this.name, hostname: hostname(), reason: 'heartbeat_resumed' },
+          data: {
+            workerId: this.id,
+            name: this.name,
+            hostname: hostname(),
+            reason: 'heartbeat_resumed',
+          },
         });
       }
     });
@@ -70,7 +83,13 @@ export class WorkerRegistry {
     await this.prisma.$transaction(async (tx) => {
       await tx.worker.update({
         where: { id: this.id },
-        data: { ...snapshot, status: 'OFFLINE', activeJobs: 0, stoppedAt: new Date(), lastHeartbeatAt: new Date() },
+        data: {
+          ...snapshot,
+          status: 'OFFLINE',
+          activeJobs: 0,
+          stoppedAt: new Date(),
+          lastHeartbeatAt: new Date(),
+        },
       });
       await recordEvent(tx, {
         type: 'worker.offline',
@@ -88,7 +107,8 @@ export class WorkerRegistry {
     this.lastCpu = process.cpuUsage();
     this.lastCpuAt = now;
     // Percent of one core; divide by core count so 100% means the whole machine.
-    const cpuPercent = ((usage.user + usage.system) / 1000 / elapsedMs / Math.max(1, cpus().length)) * 100;
+    const cpuPercent =
+      ((usage.user + usage.system) / 1000 / elapsedMs / Math.max(1, cpus().length)) * 100;
     return {
       cpuPercent: Math.round(cpuPercent * 10) / 10,
       memoryRssMb: Math.round((process.memoryUsage().rss / 1024 / 1024) * 10) / 10,

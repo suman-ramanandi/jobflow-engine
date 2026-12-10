@@ -16,7 +16,13 @@ describe('resolveJobSettings', () => {
 
   it('falls back to queue defaults', () => {
     const settings = resolveJobSettings(queue, {}, now);
-    expect(settings).toMatchObject({ maxAttempts: 3, timeoutMs: 60_000, delayMs: 0, scheduledFor: null, priority: 0 });
+    expect(settings).toMatchObject({
+      maxAttempts: 3,
+      timeoutMs: 60_000,
+      delayMs: 0,
+      scheduledFor: null,
+      priority: 0,
+    });
     expect(settings.backoff).toEqual({
       type: 'exponential',
       delayMs: 1000,

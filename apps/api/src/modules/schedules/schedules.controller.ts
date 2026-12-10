@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AllowApiKey, CurrentPrincipal, MinRole } from '../../common/auth/decorators';
 import type { Principal } from '../../common/auth/principal';
@@ -15,7 +26,10 @@ export class SchedulesController {
 
   @Get()
   @ApiQuery({ name: 'queueId', required: false })
-  list(@CurrentPrincipal() principal: Principal, @Query('queueId', new ParseUUIDPipe({ optional: true })) queueId?: string) {
+  list(
+    @CurrentPrincipal() principal: Principal,
+    @Query('queueId', new ParseUUIDPipe({ optional: true })) queueId?: string,
+  ) {
     return this.schedules.list(principal, queueId);
   }
 
@@ -37,7 +51,11 @@ export class SchedulesController {
 
   @Patch(':id')
   @MinRole('DEVELOPER')
-  update(@CurrentPrincipal() principal: Principal, @Param('id', UuidParam) id: string, @Body() dto: UpdateScheduleDto) {
+  update(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', UuidParam) id: string,
+    @Body() dto: UpdateScheduleDto,
+  ) {
     return this.schedules.update(principal, id, dto);
   }
 

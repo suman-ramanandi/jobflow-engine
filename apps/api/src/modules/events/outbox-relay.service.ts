@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import { EVENTS_CHANNEL, type EventType, type PublishedEvent, type Redis } from '@jobflow/shared';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PrismaService } from '../../infra/prisma.service';

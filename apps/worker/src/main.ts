@@ -11,8 +11,14 @@ async function main(): Promise<void> {
 
   for (const spec of modules) {
     const path = spec.startsWith('.') || spec.startsWith('/') ? resolve(spec) : spec;
-    const mod = (await import(path)) as { handlers?: HandlerMap; default?: HandlerMap | { handlers?: HandlerMap } };
-    const exported = mod.handlers ?? (mod.default as { handlers?: HandlerMap })?.handlers ?? (mod.default as HandlerMap);
+    const mod = (await import(path)) as {
+      handlers?: HandlerMap;
+      default?: HandlerMap | { handlers?: HandlerMap };
+    };
+    const exported =
+      mod.handlers ??
+      (mod.default as { handlers?: HandlerMap })?.handlers ??
+      (mod.default as HandlerMap);
     if (!exported || typeof exported !== 'object') {
       throw new Error(`Handler module "${spec}" must export \`handlers\``);
     }
@@ -20,7 +26,9 @@ async function main(): Promise<void> {
   }
 
   if (Object.keys(handlers).length === 0) {
-    console.warn('No handlers loaded (JOBFLOW_HANDLER_MODULES is empty). Jobs will fail as unknown.');
+    console.warn(
+      'No handlers loaded (JOBFLOW_HANDLER_MODULES is empty). Jobs will fail as unknown.',
+    );
   }
   await runWorker(handlers);
 }

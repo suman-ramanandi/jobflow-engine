@@ -3,7 +3,12 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentPrincipal, MinRole } from '../../common/auth/decorators';
 import { requireUser, type Principal } from '../../common/auth/principal';
 import { UuidParam } from '../../common/http/uuid.pipe';
-import { CreateApiKeyDto, CreateApplicationDto, RotateApiKeyDto, UpdateApplicationDto } from './applications.dto';
+import {
+  CreateApiKeyDto,
+  CreateApplicationDto,
+  RotateApiKeyDto,
+  UpdateApplicationDto,
+} from './applications.dto';
 import { ApiKeysService } from './api-keys.service';
 import { ApplicationsService } from './applications.service';
 

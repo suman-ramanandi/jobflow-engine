@@ -35,12 +35,19 @@ export class HttpClient {
   }
 
   /** Like request(), but keeps the pagination meta. */
-  async page<T>(path: string, query: RequestOptions['query']): Promise<{ data: T[]; meta: { limit: number; nextCursor: string | null } }> {
+  async page<T>(
+    path: string,
+    query: RequestOptions['query'],
+  ): Promise<{ data: T[]; meta: { limit: number; nextCursor: string | null } }> {
     const envelope = await this.send<T[]>('GET', path, { query, retry: true });
     return envelope as { data: T[]; meta: { limit: number; nextCursor: string | null } };
   }
 
-  private async send<T>(method: string, path: string, opts: RequestOptions): Promise<Envelope<T> | undefined> {
+  private async send<T>(
+    method: string,
+    path: string,
+    opts: RequestOptions,
+  ): Promise<Envelope<T> | undefined> {
     const url = new URL(this.root + path);
     for (const [key, value] of Object.entries(opts.query ?? {})) {
       if (value === undefined) continue;
@@ -69,7 +76,11 @@ export class HttpClient {
         const json = text ? (JSON.parse(text) as unknown) : undefined;
         if (res.ok) return json as Envelope<T>;
 
-        const error = (json as { error?: { code?: string; message?: string; requestId?: string; details?: unknown } })?.error;
+        const error = (
+          json as {
+            error?: { code?: string; message?: string; requestId?: string; details?: unknown };
+          }
+        )?.error;
         lastError = new JobFlowError(
           error?.message ?? `${method} ${path} failed with ${res.status}`,
           res.status,
@@ -79,7 +90,11 @@ export class HttpClient {
         );
       } catch (err) {
         if (err instanceof JobFlowError) throw err;
-        lastError = new JobFlowError(err instanceof Error ? err.message : String(err), 0, 'network_error');
+        lastError = new JobFlowError(
+          err instanceof Error ? err.message : String(err),
+          0,
+          'network_error',
+        );
       }
 
       if (!lastError.retryable || attempt === attempts) break;

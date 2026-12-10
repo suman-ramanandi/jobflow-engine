@@ -13,7 +13,10 @@ export class IdempotencyConflictError extends Error {
 }
 
 export class PayloadTooLargeError extends Error {
-  constructor(readonly size: number, readonly limit: number) {
+  constructor(
+    readonly size: number,
+    readonly limit: number,
+  ) {
     super(`Job payload is ${size} bytes; the limit is ${limit}`);
   }
 }
@@ -51,7 +54,12 @@ export async function submitJob(
 
   const settings = resolveJobSettings(input.queue, input.options);
   const requestHash = sha256(
-    stableStringify({ queueId: input.queue.id, name: input.name, payload: input.payload, options: input.options ?? {} }),
+    stableStringify({
+      queueId: input.queue.id,
+      name: input.name,
+      payload: input.payload,
+      options: input.options ?? {},
+    }),
   );
 
   let result: SubmitJobResult;
@@ -130,7 +138,10 @@ export async function enqueueJob(
   }
 
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.job.update({ where: { id: job.id }, data: { enqueuedAt: new Date() } });
+    const updated = await tx.job.update({
+      where: { id: job.id },
+      data: { enqueuedAt: new Date() },
+    });
     if (updated.status === 'WAITING') {
       await recordEvent(tx, {
         type: 'job.waiting',

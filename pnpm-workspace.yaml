@@ -3,6 +3,7 @@ packages:
   - packages/*
   - examples
   - scripts/benchmark
+  - tests
 
 onlyBuiltDependencies:
   - '@prisma/client'

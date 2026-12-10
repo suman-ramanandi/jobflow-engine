@@ -53,11 +53,19 @@ export class JobFlowWorker {
 
   constructor(options: JobFlowWorkerOptions) {
     this.config = options.config;
-    this.log = (options.logger ?? defaultLogger(options.config.LOG_LEVEL)).child({ workerId: this.id });
-    this.prisma = options.prisma ?? createPrismaClient(options.config.DATABASE_URL);
+    this.log = (options.logger ?? defaultLogger(options.config.LOG_LEVEL)).child({
+      workerId: this.id,
+    });
+    this.prisma =
+      options.prisma ?? createPrismaClient(options.config.DATABASE_URL, 'jobflow-worker');
     this.ownsPrisma = !options.prisma;
-    this.redis = createRedis(options.config.REDIS_URL, { blocking: true, name: `jobflow-worker-${this.id}` });
-    this.subscriber = createRedis(options.config.REDIS_URL, { name: `jobflow-worker-cancel-${this.id}` });
+    this.redis = createRedis(options.config.REDIS_URL, {
+      blocking: true,
+      name: `jobflow-worker-${this.id}`,
+    });
+    this.subscriber = createRedis(options.config.REDIS_URL, {
+      name: `jobflow-worker-cancel-${this.id}`,
+    });
     this.processor = new JobProcessor({
       prisma: this.prisma,
       handlers: options.handlers,
@@ -88,7 +96,8 @@ export class JobFlowWorker {
     this.subscriber.on('message', (_channel, message) => {
       try {
         const { jobId } = JSON.parse(message) as { jobId?: string };
-        if (jobId && this.processor.cancel(jobId)) this.log.info({ jobId }, 'Cancelling running job');
+        if (jobId && this.processor.cancel(jobId))
+          this.log.info({ jobId }, 'Cancelling running job');
       } catch {
         this.log.warn('Ignoring malformed cancel message');
       }
@@ -127,10 +136,15 @@ export class JobFlowWorker {
     const closing = Promise.all([...this.subscriptions.values()].map((s) => s.worker.close()));
     const timedOut = await Promise.race([
       closing.then(() => false),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(true), this.config.WORKER_SHUTDOWN_TIMEOUT_MS).unref()),
+      new Promise<boolean>((resolve) =>
+        setTimeout(() => resolve(true), this.config.WORKER_SHUTDOWN_TIMEOUT_MS).unref(),
+      ),
     ]);
     if (timedOut) {
-      this.log.warn({ active: this.processor.running.size }, 'Shutdown timeout reached; leaving remaining jobs to stall recovery');
+      this.log.warn(
+        { active: this.processor.running.size },
+        'Shutdown timeout reached; leaving remaining jobs to stall recovery',
+      );
       await Promise.all([...this.subscriptions.values()].map((s) => s.worker.close(true)));
     }
 
@@ -152,7 +166,9 @@ export class JobFlowWorker {
     const queues = await this.prisma.queue.findMany({
       where: {
         ...(filter.length && { id: { in: filter } }),
-        ...(this.config.WORKER_ORGANIZATION_ID && { organizationId: this.config.WORKER_ORGANIZATION_ID }),
+        ...(this.config.WORKER_ORGANIZATION_ID && {
+          organizationId: this.config.WORKER_ORGANIZATION_ID,
+        }),
       },
       select: { id: true, name: true },
     });
@@ -181,6 +197,7 @@ export class JobFlowWorker {
         concurrency: this.config.WORKER_CONCURRENCY,
         lockDuration: this.config.WORKER_LOCK_DURATION_MS,
         maxStalledCount: this.config.WORKER_MAX_STALLED_COUNT,
+        stalledInterval: this.config.WORKER_STALLED_INTERVAL_MS,
         settings: {
           backoffStrategy: (attemptsMade, type, err) => {
             if (type !== BACKOFF_STRATEGY) return 0;
@@ -192,14 +209,20 @@ export class JobFlowWorker {
       },
     );
 
-    worker.on('error', (err) => this.log.warn({ err: err.message, queue: name }, 'Queue worker error'));
+    worker.on('error', (err) =>
+      this.log.warn({ err: err.message, queue: name }, 'Queue worker error'),
+    );
     worker.on('stalled', (jobId) => {
       this.log.warn({ jobId, queue: name }, 'Job stalled; it will be retried');
-      this.processor.onStalled(jobId).catch((err) => this.log.error({ err, jobId }, 'Failed to record stall'));
+      this.processor
+        .onStalled(jobId)
+        .catch((err) => this.log.error({ err, jobId }, 'Failed to record stall'));
     });
     worker.on('failed', (job, err) => {
       if (!job?.id) return;
-      this.processor.onBrokerFailure(job.id, err).catch((e) => this.log.error({ err: e }, 'Failed to record failure'));
+      this.processor
+        .onBrokerFailure(job.id, err)
+        .catch((e) => this.log.error({ err: e }, 'Failed to record failure'));
     });
 
     this.subscriptions.set(queueId, { worker, name });
@@ -208,7 +231,8 @@ export class JobFlowWorker {
 
   private snapshot(): WorkerSnapshot {
     return {
-      status: this.status === 'draining' ? 'DRAINING' : this.status === 'stopped' ? 'OFFLINE' : 'ONLINE',
+      status:
+        this.status === 'draining' ? 'DRAINING' : this.status === 'stopped' ? 'OFFLINE' : 'ONLINE',
       queueIds: [...this.subscriptions.keys()],
       // Concurrency applies per queue, so total capacity grows with subscriptions.
       concurrency: this.config.WORKER_CONCURRENCY * Math.max(1, this.subscriptions.size),
@@ -267,6 +291,9 @@ function defaultLogger(level: string): Logger {
   return pino({
     level,
     base: { service: 'jobflow-worker' },
-    redact: { paths: ['*.password', '*.token', '*.apiKey', '*.secret', 'payload'], censor: '[redacted]' },
+    redact: {
+      paths: ['*.password', '*.token', '*.apiKey', '*.secret', 'payload'],
+      censor: '[redacted]',
+    },
   });
 }

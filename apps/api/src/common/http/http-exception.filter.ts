@@ -56,10 +56,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
       const code = statusCodes[status] ?? 'error';
       if (typeof response === 'string') return [status, { code, message: response }];
 
-      const { message, code: customCode } = response as { message?: string | string[]; code?: string };
+      const { message, code: customCode } = response as {
+        message?: string | string[];
+        code?: string;
+      };
       // class-validator reports one message per failed constraint.
       if (Array.isArray(message)) {
-        return [status, { code: 'validation_failed', message: 'Request validation failed', details: message }];
+        return [
+          status,
+          { code: 'validation_failed', message: 'Request validation failed', details: message },
+        ];
       }
       return [status, { code: customCode ?? code, message: message ?? exception.message }];
     }
@@ -71,13 +77,36 @@ export class HttpExceptionFilter implements ExceptionFilter {
       return [413, { code: 'payload_too_large', message: exception.message }];
     }
 
+    if (isDatabaseUnavailable(exception)) {
+      return [
+        503,
+        {
+          code: 'database_unavailable',
+          message: 'Database temporarily unavailable; retry shortly',
+        },
+      ];
+    }
+
     if (exception instanceof Prisma.PrismaClientKnownRequestError) {
-      if (exception.code === 'P2025') return [404, { code: 'not_found', message: 'Resource not found' }];
+      if (exception.code === 'P2025')
+        return [404, { code: 'not_found', message: 'Resource not found' }];
       if (exception.code === 'P2002') {
         return [409, { code: 'conflict', message: 'A resource with these values already exists' }];
       }
     }
 
-    return [HttpStatus.INTERNAL_SERVER_ERROR, { code: 'internal_error', message: 'Internal server error' }];
+    return [
+      HttpStatus.INTERNAL_SERVER_ERROR,
+      { code: 'internal_error', message: 'Internal server error' },
+    ];
   }
+}
+
+const CONNECTION_ERRORS = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+
+function isDatabaseUnavailable(err: unknown): boolean {
+  return (
+    err instanceof Prisma.PrismaClientInitializationError ||
+    (err instanceof Prisma.PrismaClientKnownRequestError && CONNECTION_ERRORS.has(err.code))
+  );
 }

@@ -33,7 +33,10 @@ export function outranks(a: MemberRole, b: MemberRole): boolean {
  * The base `where` for any tenant-owned query. Every repository call goes through
  * this so a missing organization filter is a type error rather than a data leak.
  */
-export function tenantScope(principal: Principal): { organizationId: string; applicationId?: string } {
+export function tenantScope(principal: Principal): {
+  organizationId: string;
+  applicationId?: string;
+} {
   return principal.kind === 'apiKey'
     ? { organizationId: principal.organizationId, applicationId: principal.applicationId }
     : { organizationId: principal.organizationId };
@@ -46,6 +49,7 @@ export function actorOf(principal: Principal): { actorType: 'USER' | 'API_KEY'; 
 }
 
 export function requireUser(principal: Principal): UserPrincipal {
-  if (principal.kind !== 'user') throw new ForbiddenException('Requires a signed-in user, not an API key');
+  if (principal.kind !== 'user')
+    throw new ForbiddenException('Requires a signed-in user, not an API key');
   return principal;
 }

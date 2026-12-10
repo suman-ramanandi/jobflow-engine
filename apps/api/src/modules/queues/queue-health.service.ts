@@ -39,7 +39,12 @@ export class QueueHealthService {
     const stats = new Map<string, QueueStats>(
       queueIds.map((id) => [
         id,
-        { counts: { ...EMPTY_COUNTS }, recent: { succeeded: 0, failed: 0, failureRate: 0 }, oldestWaitingAt: null, workersOnline: 0 },
+        {
+          counts: { ...EMPTY_COUNTS },
+          recent: { succeeded: 0, failed: 0, failureRate: 0 },
+          oldestWaitingAt: null,
+          workersOnline: 0,
+        },
       ]),
     );
     if (queueIds.length === 0) return stats;
@@ -82,7 +87,9 @@ export class QueueHealthService {
       const total = s.recent.succeeded + s.recent.failed;
       s.recent.failureRate = total === 0 ? 0 : s.recent.failed / total;
       // A worker with no explicit subscription list serves every queue.
-      s.workersOnline = workers.filter((w) => w.queueIds.length === 0 || w.queueIds.includes(id)).length;
+      s.workersOnline = workers.filter(
+        (w) => w.queueIds.length === 0 || w.queueIds.includes(id),
+      ).length;
     }
     return stats;
   }
@@ -107,7 +114,11 @@ export class QueueHealthService {
     if (!queue.isPaused && backlog > 0 && stats.workersOnline === 0) {
       escalate('failed', 'Jobs are waiting but no worker is online for this queue');
     }
-    if (!queue.isPaused && stats.oldestWaitingAt && now - stats.oldestWaitingAt.getTime() > STALE_BACKLOG_MS) {
+    if (
+      !queue.isPaused &&
+      stats.oldestWaitingAt &&
+      now - stats.oldestWaitingAt.getTime() > STALE_BACKLOG_MS
+    ) {
       escalate('degraded', 'The oldest waiting job has been queued for more than 5 minutes');
     }
 

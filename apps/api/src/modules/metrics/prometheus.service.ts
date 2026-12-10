@@ -36,10 +36,15 @@ export class PrometheusService {
       registers: [this.registry],
       async collect() {
         this.reset();
-        const queues = await prismaRef.queue.findMany({ select: { id: true, name: true }, take: 1000 });
+        const queues = await prismaRef.queue.findMany({
+          select: { id: true, name: true },
+          take: 1000,
+        });
         await Promise.all(
           queues.map(async (q) => {
-            const counts = await bullRef.get(q.id).getJobCounts('waiting', 'active', 'delayed', 'prioritized', 'paused');
+            const counts = await bullRef
+              .get(q.id)
+              .getJobCounts('waiting', 'active', 'delayed', 'prioritized', 'paused');
             for (const [state, value] of Object.entries(counts)) {
               this.set({ queue_id: q.id, queue: q.name, state }, value);
             }

@@ -76,11 +76,15 @@ export class OrganizationsService {
     this.assertCanGrant(principal, role);
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user) {
-      throw new NotFoundException('No user with that email. Ask them to register first, then add them.');
+      throw new NotFoundException(
+        'No user with that email. Ask them to register first, then add them.',
+      );
     }
 
     const existing = await this.prisma.organizationMember.findUnique({
-      where: { organizationId_userId: { organizationId: principal.organizationId, userId: user.id } },
+      where: {
+        organizationId_userId: { organizationId: principal.organizationId, userId: user.id },
+      },
     });
     if (existing) throw new ConflictException('Already a member of this organization');
 
@@ -101,7 +105,8 @@ export class OrganizationsService {
     const member = await this.findMember(principal.organizationId, memberId);
     this.assertCanManage(principal, member.role);
     this.assertCanGrant(principal, role);
-    if (member.role === 'OWNER' && role !== 'OWNER') await this.assertNotLastOwner(principal.organizationId);
+    if (member.role === 'OWNER' && role !== 'OWNER')
+      await this.assertNotLastOwner(principal.organizationId);
 
     const updated = await this.prisma.organizationMember.update({
       where: { id: member.id },
@@ -132,14 +137,21 @@ export class OrganizationsService {
       });
       await this.audit.record(
         principal,
-        { action: 'member.removed', resourceType: 'member', resourceId: member.id, metadata: { userId: member.userId } },
+        {
+          action: 'member.removed',
+          resourceType: 'member',
+          resourceId: member.id,
+          metadata: { userId: member.userId },
+        },
         tx,
       );
     });
   }
 
   private async findMember(organizationId: string, memberId: string) {
-    const member = await this.prisma.organizationMember.findFirst({ where: { id: memberId, organizationId } });
+    const member = await this.prisma.organizationMember.findFirst({
+      where: { id: memberId, organizationId },
+    });
     if (!member) throw new NotFoundException('Member not found');
     return member;
   }
@@ -154,11 +166,14 @@ export class OrganizationsService {
     if (targetRole === 'OWNER' && principal.role !== 'OWNER') {
       throw new ForbiddenException('Only owners can change other owners');
     }
-    if (!hasRole(principal, 'ADMIN')) throw new ForbiddenException('Requires the admin role or higher');
+    if (!hasRole(principal, 'ADMIN'))
+      throw new ForbiddenException('Requires the admin role or higher');
   }
 
   private async assertNotLastOwner(organizationId: string): Promise<void> {
-    const owners = await this.prisma.organizationMember.count({ where: { organizationId, role: 'OWNER' } });
+    const owners = await this.prisma.organizationMember.count({
+      where: { organizationId, role: 'OWNER' },
+    });
     if (owners <= 1) throw new BadRequestException('An organization needs at least one owner');
   }
 }

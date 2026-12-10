@@ -30,5 +30,7 @@ export class UnknownJobError extends PermanentJobError {
 }
 
 export function isPermanent(err: unknown): boolean {
-  return err instanceof PermanentJobError || (err instanceof Error && err.name === 'PermanentJobError');
+  return (
+    err instanceof PermanentJobError || (err instanceof Error && err.name === 'PermanentJobError')
+  );
 }

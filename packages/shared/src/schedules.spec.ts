@@ -28,9 +28,11 @@ describe('schedule helpers', () => {
     const now = new Date('2026-01-01T00:00:00Z');
     const base = { cronExpression: null, timezone: 'UTC', isPaused: false };
     expect(nextRunFor({ ...base, runAt: new Date('2025-12-31T00:00:00Z') }, now)).toBeNull();
-    expect(nextRunFor({ ...base, runAt: new Date('2026-01-02T00:00:00Z') }, now)?.toISOString()).toBe(
-      '2026-01-02T00:00:00.000Z',
-    );
-    expect(nextRunFor({ ...base, cronExpression: '* * * * *', isPaused: true, runAt: null }, now)).toBeNull();
+    expect(
+      nextRunFor({ ...base, runAt: new Date('2026-01-02T00:00:00Z') }, now)?.toISOString(),
+    ).toBe('2026-01-02T00:00:00.000Z');
+    expect(
+      nextRunFor({ ...base, cronExpression: '* * * * *', isPaused: true, runAt: null }, now),
+    ).toBeNull();
   });
 });

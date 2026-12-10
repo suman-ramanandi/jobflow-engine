@@ -125,7 +125,11 @@ export class CreateJobDto {
   @Matches(/^[\w.:-]+$/, { message: 'name may contain letters, digits, "_", ".", ":" and "-"' })
   name!: string;
 
-  @ApiProperty({ type: 'object', additionalProperties: true, example: { email: 'user@example.com' } })
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    example: { email: 'user@example.com' },
+  })
   @IsObject()
   payload!: Record<string, unknown>;
 
@@ -144,7 +148,12 @@ export class CreateJobDto {
 }
 
 const csv = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.split(',').map((v) => v.trim()).filter(Boolean) : value;
+  typeof value === 'string'
+    ? value
+        .split(',')
+        .map((v) => v.trim())
+        .filter(Boolean)
+    : value;
 
 export class ListJobsQuery extends CursorQuery {
   @ApiPropertyOptional({ description: 'Comma-separated statuses', example: 'FAILED,RETRYING' })

@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma, Schedule } from '@jobflow/db';
 import { isValidCron, isValidTimezone, nextRunFor, ScheduleSync } from '@jobflow/shared';
 import { AuditService } from '../../common/audit/audit.service';
@@ -34,21 +39,37 @@ export class SchedulesService {
   runs(principal: Principal, id: string, limit = 50) {
     return this.prisma.job.findMany({
       where: { ...tenantScope(principal), scheduleId: id },
-      select: { id: true, status: true, createdAt: true, startedAt: true, completedAt: true, failedAt: true, durationMs: true, errorMessage: true },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        startedAt: true,
+        completedAt: true,
+        failedAt: true,
+        durationMs: true,
+        errorMessage: true,
+      },
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
   }
 
   async create(principal: Principal, dto: CreateScheduleDto) {
-    const queue = await this.prisma.queue.findFirst({ where: { ...tenantScope(principal), id: dto.queueId } });
+    const queue = await this.prisma.queue.findFirst({
+      where: { ...tenantScope(principal), id: dto.queueId },
+    });
     if (!queue) throw new NotFoundException('Queue not found');
 
-    const timing = validateTiming(dto.cronExpression ?? null, dto.runAt ?? null, dto.timezone ?? 'UTC');
+    const timing = validateTiming(
+      dto.cronExpression ?? null,
+      dto.runAt ?? null,
+      dto.timezone ?? 'UTC',
+    );
     const clash = await this.prisma.schedule.findUnique({
       where: { queueId_name: { queueId: queue.id, name: dto.name } },
     });
-    if (clash) throw new ConflictException(`A schedule named "${dto.name}" already exists on this queue`);
+    if (clash)
+      throw new ConflictException(`A schedule named "${dto.name}" already exists on this queue`);
 
     const schedule = await this.prisma.schedule.create({
       data: {
@@ -68,7 +89,10 @@ export class SchedulesService {
       action: 'schedule.created',
       resourceType: 'schedule',
       resourceId: schedule.id,
-      metadata: { cronExpression: schedule.cronExpression, runAt: schedule.runAt?.toISOString() ?? null },
+      metadata: {
+        cronExpression: schedule.cronExpression,
+        runAt: schedule.runAt?.toISOString() ?? null,
+      },
     });
     return schedule;
   }
@@ -95,7 +119,11 @@ export class SchedulesService {
       },
     });
     await this.sync.apply(schedule);
-    await this.audit.record(principal, { action: 'schedule.updated', resourceType: 'schedule', resourceId: id });
+    await this.audit.record(principal, {
+      action: 'schedule.updated',
+      resourceType: 'schedule',
+      resourceId: id,
+    });
     return schedule;
   }
 
@@ -112,7 +140,11 @@ export class SchedulesService {
     // Remove the trigger first: a tick that fires after the row is gone is ignored anyway.
     await this.sync.remove(id);
     await this.prisma.schedule.delete({ where: { id } });
-    await this.audit.record(principal, { action: 'schedule.deleted', resourceType: 'schedule', resourceId: id });
+    await this.audit.record(principal, {
+      action: 'schedule.deleted',
+      resourceType: 'schedule',
+      resourceId: id,
+    });
   }
 
   private async setPaused(principal: Principal, id: string, isPaused: boolean): Promise<Schedule> {
@@ -139,6 +171,7 @@ function validateTiming(cronExpression: string | null, runAt: Date | null, timez
   if (cronExpression && !isValidCron(cronExpression, timezone)) {
     throw new BadRequestException(`Invalid cron expression "${cronExpression}"`);
   }
-  if (runAt && runAt.getTime() <= Date.now()) throw new BadRequestException('runAt must be in the future');
+  if (runAt && runAt.getTime() <= Date.now())
+    throw new BadRequestException('runAt must be in the future');
   return { cronExpression, runAt, timezone };
 }

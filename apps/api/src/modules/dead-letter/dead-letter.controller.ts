@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Prisma } from '@jobflow/db';
 import { AllowApiKey, CurrentPrincipal, MinRole } from '../../common/auth/decorators';
@@ -31,7 +40,8 @@ export class DeadLetterController {
       status: 'FAILED',
       deadLetteredAt: { not: null },
       ...(query.queueId && { queueId: query.queueId }),
-      ...(query.applicationId && !tenantScope(principal).applicationId && { applicationId: query.applicationId }),
+      ...(query.applicationId &&
+        !tenantScope(principal).applicationId && { applicationId: query.applicationId }),
       ...(query.reason && { deadLetterReason: query.reason }),
       AND: [
         keysetWhere<Prisma.JobWhereInput>(query.cursor, query.order, 'deadLetteredAt'),

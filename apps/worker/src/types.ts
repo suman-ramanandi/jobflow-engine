@@ -14,7 +14,9 @@ export interface JobContext<P = Record<string, unknown>> {
   log: Logger;
 }
 
-export type JobHandler<P = Record<string, unknown>, R = unknown> = (ctx: JobContext<P>) => Promise<R> | R;
+export type JobHandler<P = Record<string, unknown>, R = unknown> = (
+  ctx: JobContext<P>,
+) => Promise<R> | R;
 
 /**
  * Handlers keyed by job name, or by "queue:job-name" to bind a handler to one queue.

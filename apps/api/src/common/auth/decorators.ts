@@ -14,7 +14,9 @@ export const AllowApiKey = () => SetMetadata(ALLOW_API_KEY, true);
 
 export const MinRole = (role: MemberRole) => SetMetadata(MIN_ROLE, role);
 
-export const CurrentPrincipal = createParamDecorator((_: unknown, ctx: ExecutionContext): Principal => {
-  const req = ctx.switchToHttp().getRequest<Request>();
-  return req.principal as Principal;
-});
+export const CurrentPrincipal = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext): Principal => {
+    const req = ctx.switchToHttp().getRequest<Request>();
+    return req.principal as Principal;
+  },
+);

@@ -60,7 +60,10 @@ export class CreateScheduleDto {
   @IsObject()
   payload?: Record<string, unknown>;
 
-  @ApiPropertyOptional({ example: '0 2 * * *', description: 'Recurring schedule. Use this or runAt.' })
+  @ApiPropertyOptional({
+    example: '0 2 * * *',
+    description: 'Recurring schedule. Use this or runAt.',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(120)
@@ -85,4 +88,6 @@ export class CreateScheduleDto {
   jobOptions?: ScheduleJobOptionsDto;
 }
 
-export class UpdateScheduleDto extends PartialType(OmitType(CreateScheduleDto, ['queueId'] as const)) {}
+export class UpdateScheduleDto extends PartialType(
+  OmitType(CreateScheduleDto, ['queueId'] as const),
+) {}

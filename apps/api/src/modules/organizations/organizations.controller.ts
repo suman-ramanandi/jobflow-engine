@@ -4,7 +4,12 @@ import { CurrentPrincipal, MinRole } from '../../common/auth/decorators';
 import { requireUser, type Principal } from '../../common/auth/principal';
 import { CursorQuery } from '../../common/http/pagination.dto';
 import { UuidParam } from '../../common/http/uuid.pipe';
-import { AddMemberDto, CreateOrganizationDto, UpdateMemberDto, UpdateOrganizationDto } from './organizations.dto';
+import {
+  AddMemberDto,
+  CreateOrganizationDto,
+  UpdateMemberDto,
+  UpdateOrganizationDto,
+} from './organizations.dto';
 import { AuditLogService } from './audit-log.service';
 import { OrganizationsService } from './organizations.service';
 
@@ -61,7 +66,10 @@ export class OrganizationsController {
 
   @Delete('current/members/:memberId')
   @HttpCode(204)
-  removeMember(@CurrentPrincipal() principal: Principal, @Param('memberId', UuidParam) memberId: string) {
+  removeMember(
+    @CurrentPrincipal() principal: Principal,
+    @Param('memberId', UuidParam) memberId: string,
+  ) {
     return this.organizations.removeMember(requireUser(principal), memberId);
   }
 

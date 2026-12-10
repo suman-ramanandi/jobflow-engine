@@ -1,6 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDate, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  IsDate,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class CreateApplicationDto {
   @ApiProperty({ example: 'Billing service' })
@@ -53,7 +63,8 @@ export class CreateApiKeyDto {
 
 export class RotateApiKeyDto {
   @ApiPropertyOptional({
-    description: 'Seconds the old key keeps working, so deployments can switch over. 0 revokes it now.',
+    description:
+      'Seconds the old key keeps working, so deployments can switch over. 0 revokes it now.',
     default: 0,
     maximum: 7 * 24 * 3600,
   })

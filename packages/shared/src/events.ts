@@ -15,7 +15,11 @@ export const JOB_EVENT_TYPES = [
 export const WORKER_EVENT_TYPES = ['worker.online', 'worker.offline'] as const;
 export const QUEUE_EVENT_TYPES = ['queue.paused', 'queue.resumed'] as const;
 
-export const EVENT_TYPES = [...JOB_EVENT_TYPES, ...WORKER_EVENT_TYPES, ...QUEUE_EVENT_TYPES] as const;
+export const EVENT_TYPES = [
+  ...JOB_EVENT_TYPES,
+  ...WORKER_EVENT_TYPES,
+  ...QUEUE_EVENT_TYPES,
+] as const;
 
 export type JobEventType = (typeof JOB_EVENT_TYPES)[number];
 export type WorkerEventType = (typeof WORKER_EVENT_TYPES)[number];

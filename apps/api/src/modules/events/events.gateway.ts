@@ -7,7 +7,13 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
-import { createRedis, EVENTS_CHANNEL, isEventType, type PublishedEvent, type Redis } from '@jobflow/shared';
+import {
+  createRedis,
+  EVENTS_CHANNEL,
+  isEventType,
+  type PublishedEvent,
+  type Redis,
+} from '@jobflow/shared';
 import type { Server, Socket } from 'socket.io';
 import { TokenService } from '../../common/auth/token.service';
 import type { UserPrincipal } from '../../common/auth/principal';
@@ -69,10 +75,13 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
     // Don't let a socket outlive the token it authenticated with.
     const exp = decodeExp(token as string);
     if (exp) {
-      const timer = setTimeout(() => {
-        socket.emit('auth_expired');
-        socket.disconnect(true);
-      }, Math.max(0, exp * 1000 - Date.now()));
+      const timer = setTimeout(
+        () => {
+          socket.emit('auth_expired');
+          socket.disconnect(true);
+        },
+        Math.max(0, exp * 1000 - Date.now()),
+      );
       socket.once('disconnect', () => clearTimeout(timer));
     }
   }
@@ -108,11 +117,17 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
 }
 
 function matches(filter: EventFilter, event: PublishedEvent): boolean {
-  if (filter.types?.length && !filter.types.some((t) => t === event.type || (t.endsWith('.*') && event.type.startsWith(t.slice(0, -1))))) {
+  if (
+    filter.types?.length &&
+    !filter.types.some(
+      (t) => t === event.type || (t.endsWith('.*') && event.type.startsWith(t.slice(0, -1))),
+    )
+  ) {
     return false;
   }
   const data = event.data as { queueId?: string; jobId?: string };
-  if (filter.queueIds?.length && (!data.queueId || !filter.queueIds.includes(data.queueId))) return false;
+  if (filter.queueIds?.length && (!data.queueId || !filter.queueIds.includes(data.queueId)))
+    return false;
   if (filter.jobId && data.jobId !== filter.jobId) return false;
   return true;
 }
@@ -120,7 +135,8 @@ function matches(filter: EventFilter, event: PublishedEvent): boolean {
 function parseFilter(body: unknown): EventFilter {
   if (!body || typeof body !== 'object') return {};
   const raw = body as Record<string, unknown>;
-  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 50) : undefined);
+  const strings = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 50) : undefined;
   return {
     types: strings(raw.types)?.filter((t) => isEventType(t) || /^[a-z]+\.\*$/.test(t)),
     queueIds: strings(raw.queueIds),
@@ -130,7 +146,9 @@ function parseFilter(body: unknown): EventFilter {
 
 function decodeExp(token: string): number | null {
   try {
-    const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as { exp?: number };
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as {
+      exp?: number;
+    };
     return typeof payload.exp === 'number' ? payload.exp : null;
   } catch {
     return null;

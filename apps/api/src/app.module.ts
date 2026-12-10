@@ -48,8 +48,13 @@ const env = loadEnv();
           ],
           censor: '[redacted]',
         },
-        autoLogging: { ignore: (req) => req.url === '/api/v1/health' || req.url === '/api/v1/metrics/prometheus' },
-        transport: env.NODE_ENV === 'development' ? { target: 'pino-pretty', options: { singleLine: true } } : undefined,
+        autoLogging: {
+          ignore: (req) => req.url === '/api/v1/health' || req.url === '/api/v1/metrics/prometheus',
+        },
+        transport:
+          env.NODE_ENV === 'development'
+            ? { target: 'pino-pretty', options: { singleLine: true } }
+            : undefined,
       },
     }),
     ThrottlerModule.forRootAsync({

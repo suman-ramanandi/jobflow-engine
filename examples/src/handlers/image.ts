@@ -11,7 +11,12 @@ export interface ThumbnailPayload {
 const MAX_BYTES = 20 * 1024 * 1024;
 
 /** Downloads an image and writes WebP thumbnails at the requested widths. */
-export const generateThumbnails: JobHandler<ThumbnailPayload> = async ({ id, payload, signal, log }) => {
+export const generateThumbnails: JobHandler<ThumbnailPayload> = async ({
+  id,
+  payload,
+  signal,
+  log,
+}) => {
   let url: URL;
   try {
     url = new URL(payload.url);
@@ -23,7 +28,8 @@ export const generateThumbnails: JobHandler<ThumbnailPayload> = async ({ id, pay
   }
 
   const res = await fetch(url, { signal });
-  if (res.status === 404 || res.status === 410) throw new PermanentJobError(`Image not found (${res.status})`);
+  if (res.status === 404 || res.status === 410)
+    throw new PermanentJobError(`Image not found (${res.status})`);
   if (!res.ok) throw new Error(`Image download failed with ${res.status}`);
   const declared = Number(res.headers.get('content-length') ?? 0);
   if (declared > MAX_BYTES) throw new PermanentJobError(`Image is larger than ${MAX_BYTES} bytes`);
@@ -37,7 +43,10 @@ export const generateThumbnails: JobHandler<ThumbnailPayload> = async ({ id, pay
   for (const width of payload.widths ?? [128, 512]) {
     signal.throwIfAborted();
     const file = join(outDir, `${width}.webp`);
-    const info = await sharp(source).resize({ width, withoutEnlargement: true }).webp({ quality: 80 }).toFile(file);
+    const info = await sharp(source)
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toFile(file);
     outputs.push({ width: info.width, height: info.height, bytes: info.size, file });
   }
 

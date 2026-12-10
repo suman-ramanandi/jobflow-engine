@@ -47,7 +47,8 @@ export class JobFlowClient<TJobs extends JobMap = JobMap> {
   constructor(options: JobFlowClientOptions = {}) {
     const baseUrl = options.baseUrl ?? process.env.JOBFLOW_URL;
     if (!baseUrl) throw new Error('JobFlowClient needs a baseUrl (or JOBFLOW_URL)');
-    const apiKey = options.apiKey ?? (options.accessToken ? undefined : process.env.JOBFLOW_API_KEY);
+    const apiKey =
+      options.apiKey ?? (options.accessToken ? undefined : process.env.JOBFLOW_API_KEY);
 
     const http = new HttpClient({
       baseUrl,
@@ -67,7 +68,9 @@ export class JobFlowClient<TJobs extends JobMap = JobMap> {
 class JobsApi<TJobs extends JobMap> {
   constructor(private readonly http: HttpClient) {}
 
-  create<N extends keyof TJobs & string>(input: CreateJobInput<N, TJobs[N]>): Promise<Job<TJobs[N]>> {
+  create<N extends keyof TJobs & string>(
+    input: CreateJobInput<N, TJobs[N]>,
+  ): Promise<Job<TJobs[N]>> {
     const idempotencyKey = input.idempotencyKey ?? randomUUID();
     return this.http.request('POST', '/jobs', {
       body: {
@@ -84,12 +87,17 @@ class JobsApi<TJobs extends JobMap> {
     });
   }
 
-  get<N extends keyof TJobs & string = keyof TJobs & string>(id: string): Promise<JobDetails<TJobs[N]>> {
+  get<N extends keyof TJobs & string = keyof TJobs & string>(
+    id: string,
+  ): Promise<JobDetails<TJobs[N]>> {
     return this.http.request('GET', `/jobs/${encodeURIComponent(id)}`, { retry: true });
   }
 
   list(query: ListJobsQuery = {}): Promise<Page<Job>> {
-    return this.http.page<Job>('/jobs', { ...query, status: query.status && ([] as string[]).concat(query.status) });
+    return this.http.page<Job>('/jobs', {
+      ...query,
+      status: query.status && ([] as string[]).concat(query.status),
+    });
   }
 
   /** Iterate every job matching the query, page by page. */
@@ -118,19 +126,28 @@ class JobsApi<TJobs extends JobMap> {
     return this.http.request('DELETE', `/jobs/${encodeURIComponent(id)}`);
   }
 
-  retryFailed(input: { queueId?: string; limit?: number } = {}): Promise<{ retried: number; requested: number }> {
+  retryFailed(
+    input: { queueId?: string; limit?: number } = {},
+  ): Promise<{ retried: number; requested: number }> {
     return this.http.request('POST', '/jobs/retry-failed', { body: input });
   }
 
   /** Poll until the job reaches COMPLETED, FAILED or CANCELLED. */
-  async waitFor(id: string, opts: { timeoutMs?: number; intervalMs?: number } = {}): Promise<JobDetails> {
+  async waitFor(
+    id: string,
+    opts: { timeoutMs?: number; intervalMs?: number } = {},
+  ): Promise<JobDetails> {
     const deadline = Date.now() + (opts.timeoutMs ?? 60_000);
     const interval = opts.intervalMs ?? 500;
     for (;;) {
       const job = await this.get(id);
       if (TERMINAL.has(job.status)) return job as JobDetails;
       if (Date.now() + interval > deadline) {
-        throw new JobFlowError(`Timed out waiting for job ${id} (last status ${job.status})`, 0, 'wait_timeout');
+        throw new JobFlowError(
+          `Timed out waiting for job ${id} (last status ${job.status})`,
+          0,
+          'wait_timeout',
+        );
       }
       await new Promise((r) => setTimeout(r, interval));
     }
@@ -197,7 +214,9 @@ class SchedulesApi {
   }
 
   update(id: string, input: Partial<Omit<CreateScheduleInput, 'queueId'>>): Promise<Schedule> {
-    return this.http.request('PATCH', `/schedules/${encodeURIComponent(id)}`, { body: serializeDates(input) });
+    return this.http.request('PATCH', `/schedules/${encodeURIComponent(id)}`, {
+      body: serializeDates(input),
+    });
   }
 
   pause(id: string): Promise<Schedule> {
@@ -216,7 +235,15 @@ class SchedulesApi {
 class DeadLetterApi {
   constructor(private readonly http: HttpClient) {}
 
-  list(query: { queueId?: string; reason?: string; search?: string; limit?: number; cursor?: string } = {}): Promise<Page<Job>> {
+  list(
+    query: {
+      queueId?: string;
+      reason?: string;
+      search?: string;
+      limit?: number;
+      cursor?: string;
+    } = {},
+  ): Promise<Page<Job>> {
     return this.http.page<Job>('/dead-letter', query);
   }
 
@@ -224,7 +251,11 @@ class DeadLetterApi {
     return this.http.request('POST', `/dead-letter/${encodeURIComponent(id)}/retry`);
   }
 
-  bulkRetry(input: { jobIds?: string[]; queueId?: string; limit?: number }): Promise<{ retried: number; requested: number }> {
+  bulkRetry(input: {
+    jobIds?: string[];
+    queueId?: string;
+    limit?: number;
+  }): Promise<{ retried: number; requested: number }> {
     return this.http.request('POST', '/dead-letter/bulk-retry', { body: input });
   }
 }
@@ -232,7 +263,10 @@ class DeadLetterApi {
 function normalizeOptions(options: JobOptions | undefined) {
   if (!options) return undefined;
   const { backoff, ...rest } = options;
-  return serializeDates({ ...rest, backoff: typeof backoff === 'string' ? { type: backoff } : backoff });
+  return serializeDates({
+    ...rest,
+    backoff: typeof backoff === 'string' ? { type: backoff } : backoff,
+  });
 }
 
 function serializeDates<T extends object>(value: T): T {

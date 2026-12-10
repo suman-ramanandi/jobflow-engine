@@ -1,6 +1,12 @@
 import { DelayedError, type Job as BullJob, UnrecoverableError } from 'bullmq';
 import { Prisma, type Job, type JobStatus, type PrismaClient } from '@jobflow/db';
-import { computeBackoffDelay, eventData, recordEvent, type BackoffPolicy, type BullJobData } from '@jobflow/shared';
+import {
+  computeBackoffDelay,
+  eventData,
+  recordEvent,
+  type BackoffPolicy,
+  type BullJobData,
+} from '@jobflow/shared';
 import type { Logger } from 'pino';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isPermanent, JobCancelledError, JobTimeoutError, UnknownJobError } from './errors';
@@ -46,7 +52,11 @@ export class JobProcessor {
 
   constructor(private readonly deps: ProcessorDeps) {}
 
-  async process(bullJob: BullJob<BullJobData>, token: string | undefined, queueName: string): Promise<unknown> {
+  async process(
+    bullJob: BullJob<BullJobData>,
+    token: string | undefined,
+    queueName: string,
+  ): Promise<unknown> {
     const jobId = bullJob.id as string;
     const attempt = bullJob.attemptsMade + 1;
     const log = this.deps.log.child({ jobId, queue: queueName, attempt });
@@ -101,7 +111,9 @@ export class JobProcessor {
     } catch (err) {
       const durationMs = Math.round(performance.now() - started);
       if (controller.signal.reason instanceof JobCancelledError) {
-        await this.withDbRetry(() => this.markCancelled(claimed, durationMs), log).catch(() => undefined);
+        await this.withDbRetry(() => this.markCancelled(claimed, durationMs), log).catch(
+          () => undefined,
+        );
         this.observe(queueName, 'cancelled', durationMs);
         log.info('Job cancelled while running');
         return { cancelled: true };
@@ -182,7 +194,11 @@ export class JobProcessor {
     return this.deps.handlers[`${queueName}:${name}`] ?? this.deps.handlers[name];
   }
 
-  private async claim(jobId: string, attempt: number, executionAttempt: number): Promise<Claimed | null> {
+  private async claim(
+    jobId: string,
+    attempt: number,
+    executionAttempt: number,
+  ): Promise<Claimed | null> {
     return this.deps.prisma.$transaction(async (tx) => {
       // The status guard makes the claim lose cleanly against a concurrent cancel.
       const { count } = await tx.job.updateMany({
@@ -199,7 +215,11 @@ export class JobProcessor {
       // A RUNNING execution left behind means the previous worker died mid-job.
       await tx.jobExecution.updateMany({
         where: { jobId, status: 'RUNNING' },
-        data: { status: 'STALLED', finishedAt: new Date(), errorMessage: 'Worker stopped before finishing' },
+        data: {
+          status: 'STALLED',
+          finishedAt: new Date(),
+          errorMessage: 'Worker stopped before finishing',
+        },
       });
 
       const job = await tx.job.findUniqueOrThrow({ where: { id: jobId } });
@@ -225,7 +245,11 @@ export class JobProcessor {
     });
   }
 
-  private async complete({ job, executionId }: Claimed, result: unknown, durationMs: number): Promise<void> {
+  private async complete(
+    { job, executionId }: Claimed,
+    result: unknown,
+    durationMs: number,
+  ): Promise<void> {
     const now = new Date();
     await this.deps.prisma.$transaction(async (tx) => {
       await tx.jobExecution.update({
@@ -250,7 +274,11 @@ export class JobProcessor {
         jobId: job.id,
         queueId: job.queueId,
         workerId: this.deps.workerId,
-        data: { ...eventData({ ...job, status: 'COMPLETED' }), durationMs, workerId: this.deps.workerId },
+        data: {
+          ...eventData({ ...job, status: 'COMPLETED' }),
+          durationMs,
+          workerId: this.deps.workerId,
+        },
       });
     });
   }
@@ -263,7 +291,13 @@ export class JobProcessor {
   }
 
   /** Record the failure and return the error BullMQ should see. */
-  private async fail(claimed: Claimed, err: unknown, durationMs: number, queueName: string, log: Logger): Promise<Error> {
+  private async fail(
+    claimed: Claimed,
+    err: unknown,
+    durationMs: number,
+    queueName: string,
+    log: Logger,
+  ): Promise<Error> {
     const { job, attempt } = claimed;
     const permanent = isPermanent(err);
     const exhausted = attempt >= job.maxAttempts;
@@ -271,8 +305,14 @@ export class JobProcessor {
     const timedOut = err instanceof JobTimeoutError;
     const message = err instanceof Error ? err.message : String(err);
     const stack = err instanceof Error ? err.stack?.slice(0, MAX_STACK) : undefined;
-    const delayMs = final ? 0 : computeBackoffDelay(job.backoff as unknown as BackoffPolicy, attempt, this.deps.random);
-    const reason = permanent ? (err instanceof UnknownJobError ? 'unknown_job' : 'permanent_error') : 'max_attempts_exceeded';
+    const delayMs = final
+      ? 0
+      : computeBackoffDelay(job.backoff as unknown as BackoffPolicy, attempt, this.deps.random);
+    const reason = permanent
+      ? err instanceof UnknownJobError
+        ? 'unknown_job'
+        : 'permanent_error'
+      : 'max_attempts_exceeded';
 
     try {
       await this.withDbRetry(
@@ -305,16 +345,38 @@ export class JobProcessor {
             });
             if (count === 0) return;
 
-            const base = { ...eventData(job), workerId: this.deps.workerId, durationMs, error: message.slice(0, 500) };
-            const scope = { organizationId: job.organizationId, jobId: job.id, queueId: job.queueId, workerId: this.deps.workerId };
+            const base = {
+              ...eventData(job),
+              workerId: this.deps.workerId,
+              durationMs,
+              error: message.slice(0, 500),
+            };
+            const scope = {
+              organizationId: job.organizationId,
+              jobId: job.id,
+              queueId: job.queueId,
+              workerId: this.deps.workerId,
+            };
             if (final) {
-              await recordEvent(tx, { ...scope, type: 'job.failed', data: { ...base, status: 'FAILED', reason } });
-              await recordEvent(tx, { ...scope, type: 'job.dead_lettered', data: { ...base, status: 'FAILED', reason } });
+              await recordEvent(tx, {
+                ...scope,
+                type: 'job.failed',
+                data: { ...base, status: 'FAILED', reason },
+              });
+              await recordEvent(tx, {
+                ...scope,
+                type: 'job.dead_lettered',
+                data: { ...base, status: 'FAILED', reason },
+              });
             } else {
               await recordEvent(tx, {
                 ...scope,
                 type: 'job.retrying',
-                data: { ...base, status: 'RETRYING', nextAttemptAt: new Date(now.getTime() + delayMs).toISOString() },
+                data: {
+                  ...base,
+                  status: 'RETRYING',
+                  nextAttemptAt: new Date(now.getTime() + delayMs).toISOString(),
+                },
               });
             }
           }),
@@ -327,7 +389,10 @@ export class JobProcessor {
 
     this.failed++;
     this.observe(queueName, final ? 'failed' : 'retried', durationMs);
-    log.warn({ err, final, delayMs, timedOut }, final ? 'Job failed permanently' : 'Job failed; will retry');
+    log.warn(
+      { err, final, delayMs, timedOut },
+      final ? 'Job failed permanently' : 'Job failed; will retry',
+    );
 
     if (permanent) return new UnrecoverableError(message);
     if (exhausted) return err instanceof Error ? err : new Error(message);
@@ -366,7 +431,9 @@ async function runWithTimeout(
 ): Promise<unknown> {
   const timer = setTimeout(() => controller.abort(new JobTimeoutError(timeoutMs)), timeoutMs);
   const aborted = new Promise<never>((_, reject) => {
-    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {
+      once: true,
+    });
   });
   try {
     // A handler that ignores the signal keeps running in the background after a
@@ -382,7 +449,10 @@ function toJsonResult(result: unknown): Prisma.InputJsonValue | typeof Prisma.Db
   try {
     const json = JSON.stringify(result);
     if (Buffer.byteLength(json) > MAX_RESULT_BYTES) {
-      return { truncated: true, note: `Result larger than ${MAX_RESULT_BYTES} bytes was not stored` };
+      return {
+        truncated: true,
+        note: `Result larger than ${MAX_RESULT_BYTES} bytes was not stored`,
+      };
     }
     return JSON.parse(json) as Prisma.InputJsonValue;
   } catch {
@@ -396,7 +466,10 @@ export function isDatabaseUnavailable(err: unknown): boolean {
     // P1001: can't reach server, P1017: server closed connection, P2024: pool timeout
     return ['P1001', 'P1002', 'P1008', 'P1017', 'P2024'].includes(err.code);
   }
-  if (err instanceof Prisma.PrismaClientUnknownRequestError || err instanceof Prisma.PrismaClientRustPanicError) {
+  if (
+    err instanceof Prisma.PrismaClientUnknownRequestError ||
+    err instanceof Prisma.PrismaClientRustPanicError
+  ) {
     return true;
   }
   return false;

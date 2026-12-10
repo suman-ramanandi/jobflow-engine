@@ -51,7 +51,12 @@ export class ApiKeysService {
       });
       await this.audit.record(
         principal,
-        { action: 'api_key.created', resourceType: 'api_key', resourceId: record.id, metadata: { applicationId, name } },
+        {
+          action: 'api_key.created',
+          resourceType: 'api_key',
+          resourceId: record.id,
+          metadata: { applicationId, name },
+        },
         tx,
       );
       return record;
@@ -59,7 +64,12 @@ export class ApiKeysService {
     return { ...record, key: generated.key };
   }
 
-  async rotate(principal: UserPrincipal, applicationId: string, keyId: string, graceSeconds: number) {
+  async rotate(
+    principal: UserPrincipal,
+    applicationId: string,
+    keyId: string,
+    graceSeconds: number,
+  ) {
     const existing = await this.findActive(principal, applicationId, keyId);
     const generated = generateApiKey();
     const now = Date.now();
@@ -70,7 +80,9 @@ export class ApiKeysService {
         await tx.apiKey.update({ where: { id: existing.id }, data: { revokedAt: new Date(now) } });
       } else {
         const keepUntil =
-          existing.expiresAt && existing.expiresAt < oldKeyExpiry ? existing.expiresAt : oldKeyExpiry;
+          existing.expiresAt && existing.expiresAt < oldKeyExpiry
+            ? existing.expiresAt
+            : oldKeyExpiry;
         await tx.apiKey.update({ where: { id: existing.id }, data: { expiresAt: keepUntil } });
       }
       const record = await tx.apiKey.create({
@@ -80,7 +92,8 @@ export class ApiKeysService {
           name: existing.name,
           prefix: generated.prefix,
           keyHash: generated.hash,
-          expiresAt: existing.expiresAt && existing.expiresAt > oldKeyExpiry ? existing.expiresAt : null,
+          expiresAt:
+            existing.expiresAt && existing.expiresAt > oldKeyExpiry ? existing.expiresAt : null,
           createdById: principal.userId,
         },
         select: publicFields,
@@ -106,7 +119,12 @@ export class ApiKeysService {
       await tx.apiKey.update({ where: { id: existing.id }, data: { revokedAt: new Date() } });
       await this.audit.record(
         principal,
-        { action: 'api_key.revoked', resourceType: 'api_key', resourceId: existing.id, metadata: { applicationId } },
+        {
+          action: 'api_key.revoked',
+          resourceType: 'api_key',
+          resourceId: existing.id,
+          metadata: { applicationId },
+        },
         tx,
       );
     });
@@ -114,7 +132,12 @@ export class ApiKeysService {
 
   private async findActive(principal: UserPrincipal, applicationId: string, keyId: string) {
     const key = await this.prisma.apiKey.findFirst({
-      where: { id: keyId, applicationId, organizationId: principal.organizationId, revokedAt: null },
+      where: {
+        id: keyId,
+        applicationId,
+        organizationId: principal.organizationId,
+        revokedAt: null,
+      },
     });
     if (!key) throw new NotFoundException('API key not found or already revoked');
     return key;

@@ -42,21 +42,26 @@ await client.jobs.create({ queue: 'email', name: 'send-welcome-email', payload: 
 
 ## Options
 
-| Option        | Meaning                                                                         |
-| ------------- | ------------------------------------------------------------------------------- |
-| `attempts`    | Total runs including the first. Defaults to the queue's setting.                |
-| `backoff`     | `'fixed'`, `'exponential'`, `'custom'` or `{ type, delayMs, maxDelayMs, jitter, customDelaysMs }` |
-| `priority`    | 0–100, higher runs sooner.                                                      |
-| `timeoutMs`   | Per-attempt timeout.                                                            |
-| `delayMs`     | Run after a delay.                                                              |
-| `runAt`       | Run at a specific time (`Date` or ISO string). Overrides `delayMs`.             |
+| Option      | Meaning                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------- |
+| `attempts`  | Total runs including the first. Defaults to the queue's setting.                                  |
+| `backoff`   | `'fixed'`, `'exponential'`, `'custom'` or `{ type, delayMs, maxDelayMs, jitter, customDelaysMs }` |
+| `priority`  | 0–100, higher runs sooner.                                                                        |
+| `timeoutMs` | Per-attempt timeout.                                                                              |
+| `delayMs`   | Run after a delay.                                                                                |
+| `runAt`     | Run at a specific time (`Date` or ISO string). Overrides `delayMs`.                               |
 
 ## Idempotency and retries
 
 Every `jobs.create` call sends an idempotency key. If you don't pass one, the client generates a UUID for that call, which makes its own retries (network errors, 429, 5xx; three by default) safe. Pass your own key, for example an order id, to also dedupe across processes:
 
 ```ts
-await client.jobs.create({ queue: 'billing', name: 'charge', payload, idempotencyKey: `charge:${order.id}` });
+await client.jobs.create({
+  queue: 'billing',
+  name: 'charge',
+  payload,
+  idempotencyKey: `charge:${order.id}`,
+});
 ```
 
 Keys are remembered for 24 hours. Reusing a key with a different payload returns a 409 `idempotency_conflict`.
@@ -66,9 +71,11 @@ JobFlow delivers jobs **at least once**. A worker can crash after your handler d
 ## Other calls
 
 ```ts
-await client.jobs.get(id);                 // job with executions and event timeline
+await client.jobs.get(id); // job with executions and event timeline
 await client.jobs.list({ status: 'FAILED', limit: 50 });
-for await (const job of client.jobs.iterate({ queueId })) { /* every page */ }
+for await (const job of client.jobs.iterate({ queueId })) {
+  /* every page */
+}
 await client.jobs.waitFor(id, { timeoutMs: 30_000 });
 await client.jobs.cancel(id);
 await client.jobs.retry(id);

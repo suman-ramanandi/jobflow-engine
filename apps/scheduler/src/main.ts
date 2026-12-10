@@ -18,7 +18,7 @@ import { ScheduleRunner } from './schedule-runner';
 async function main(): Promise<void> {
   const config = loadSchedulerConfig();
   const log = pino({ level: config.LOG_LEVEL, base: { service: 'jobflow-scheduler' } });
-  const prisma = createPrismaClient(config.DATABASE_URL);
+  const prisma = createPrismaClient(config.DATABASE_URL, 'jobflow-scheduler');
   const redis = createRedis(config.REDIS_URL, { blocking: true, name: 'jobflow-scheduler' });
   redis.on('error', (err) => log.warn({ err: err.message }, 'Redis connection error'));
 
@@ -31,7 +31,11 @@ async function main(): Promise<void> {
   // BullMQ keeps one scheduler per id and hands each tick to exactly one worker.
   const maintenanceQueue = new Queue(MAINTENANCE_QUEUE, { connection: redis, prefix: BULL_PREFIX });
   for (const [task, every] of Object.entries(MAINTENANCE_TASKS)) {
-    await maintenanceQueue.upsertJobScheduler(task, { every }, { name: task, opts: { removeOnComplete: 50, removeOnFail: 50 } });
+    await maintenanceQueue.upsertJobScheduler(
+      task,
+      { every },
+      { name: task, opts: { removeOnComplete: 50, removeOnFail: 50 } },
+    );
   }
 
   const tickWorker = new Worker<ScheduleTick>(SCHEDULES_QUEUE, (job) => runner.fire(job), {
@@ -39,13 +43,19 @@ async function main(): Promise<void> {
     prefix: BULL_PREFIX,
     concurrency: 10,
   });
-  const maintenanceWorker = new Worker(MAINTENANCE_QUEUE, (job) => maintenance.run(job.name as MaintenanceTask), {
-    connection: redis,
-    prefix: BULL_PREFIX,
-    concurrency: 2,
-  });
+  const maintenanceWorker = new Worker(
+    MAINTENANCE_QUEUE,
+    (job) => maintenance.run(job.name as MaintenanceTask),
+    {
+      connection: redis,
+      prefix: BULL_PREFIX,
+      concurrency: 2,
+    },
+  );
   for (const worker of [tickWorker, maintenanceWorker]) {
-    worker.on('failed', (job, err) => log.error({ err, job: job?.name, data: job?.data }, 'Scheduler task failed'));
+    worker.on('failed', (job, err) =>
+      log.error({ err, job: job?.name, data: job?.data }, 'Scheduler task failed'),
+    );
     worker.on('error', (err) => log.warn({ err: err.message }, 'Scheduler worker error'));
   }
 

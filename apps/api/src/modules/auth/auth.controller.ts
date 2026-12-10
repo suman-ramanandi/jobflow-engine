@@ -34,7 +34,11 @@ export class AuthController {
   @Public()
   @Throttle(strictAuthLimit)
   @Post('register')
-  async register(@Body() dto: RegisterDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     return this.respond(res, await this.auth.register(dto, clientInfo(req)));
   }
 
@@ -42,7 +46,11 @@ export class AuthController {
   @Throttle(strictAuthLimit)
   @Post('login')
   @HttpCode(200)
-  async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     return this.respond(res, await this.auth.login(dto, clientInfo(req)));
   }
 

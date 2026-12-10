@@ -8,14 +8,18 @@ function fakeFetch(responses: Array<{ status: number; body?: unknown }>) {
   const impl = async (url: URL | string, init?: RequestInit) => {
     calls.push({ url: String(url), init: init ?? {} });
     const next = responses.shift() ?? { status: 500 };
-    return new Response(next.body === undefined ? null : JSON.stringify(next.body), { status: next.status });
+    return new Response(next.body === undefined ? null : JSON.stringify(next.body), {
+      status: next.status,
+    });
   };
   return { calls, fetch: impl as typeof fetch };
 }
 
 describe('JobFlowClient', () => {
   it('submits a job with the API key and an idempotency key', async () => {
-    const { calls, fetch } = fakeFetch([{ status: 201, body: { data: { id: 'job-1', status: 'WAITING' } } }]);
+    const { calls, fetch } = fakeFetch([
+      { status: 201, body: { data: { id: 'job-1', status: 'WAITING' } } },
+    ]);
     const client = new JobFlowClient<{ 'send-welcome-email': { email: string } }>({
       baseUrl: 'http://jobflow.test/',
       apiKey: 'jf_key',
@@ -42,7 +46,12 @@ describe('JobFlowClient', () => {
       { status: 503, body: { error: { code: 'unavailable', message: 'down' } } },
       { status: 201, body: { data: { id: 'job-2' } } },
     ]);
-    const client = new JobFlowClient({ baseUrl: 'http://jobflow.test', apiKey: 'k', fetch, maxRetries: 2 });
+    const client = new JobFlowClient({
+      baseUrl: 'http://jobflow.test',
+      apiKey: 'k',
+      fetch,
+      maxRetries: 2,
+    });
 
     await client.jobs.create({ queue: 'q', name: 'n', payload: {} });
 
@@ -53,18 +62,25 @@ describe('JobFlowClient', () => {
 
   it('does not retry client errors and surfaces the API error', async () => {
     const { calls, fetch } = fakeFetch([
-      { status: 404, body: { error: { code: 'not_found', message: 'Queue not found', requestId: 'req-1' } } },
+      {
+        status: 404,
+        body: { error: { code: 'not_found', message: 'Queue not found', requestId: 'req-1' } },
+      },
     ]);
     const client = new JobFlowClient({ baseUrl: 'http://jobflow.test', apiKey: 'k', fetch });
 
-    const err = await client.jobs.create({ queue: 'missing', name: 'n', payload: {} }).catch((e: unknown) => e);
+    const err = await client.jobs
+      .create({ queue: 'missing', name: 'n', payload: {} })
+      .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(JobFlowError);
     expect(err).toMatchObject({ status: 404, code: 'not_found', requestId: 'req-1' });
     expect(calls).toHaveLength(1);
   });
 
   it('encodes list filters as query parameters', async () => {
-    const { calls, fetch } = fakeFetch([{ status: 200, body: { data: [], meta: { limit: 10, nextCursor: null } } }]);
+    const { calls, fetch } = fakeFetch([
+      { status: 200, body: { data: [], meta: { limit: 10, nextCursor: null } } },
+    ]);
     const client = new JobFlowClient({ baseUrl: 'http://jobflow.test', apiKey: 'k', fetch });
 
     await client.jobs.list({ status: ['FAILED', 'RETRYING'], limit: 10 });

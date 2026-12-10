@@ -15,7 +15,9 @@ export type SchedulerConfig = z.infer<typeof schema>;
 export function loadSchedulerConfig(source: NodeJS.ProcessEnv = process.env): SchedulerConfig {
   const parsed = schema.safeParse(source);
   if (!parsed.success) {
-    const problems = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
+    const problems = parsed.error.issues
+      .map((i) => `  ${i.path.join('.')}: ${i.message}`)
+      .join('\n');
     throw new Error(`Invalid scheduler configuration:\n${problems}`);
   }
   return parsed.data;

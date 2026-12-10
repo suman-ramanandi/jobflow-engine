@@ -26,7 +26,10 @@ export class ScheduleRunner {
 
   async fire(tick: BullJob<ScheduleTick>): Promise<TickOutcome> {
     const { scheduleId, runAt } = tick.data;
-    const schedule = await this.prisma.schedule.findUnique({ where: { id: scheduleId }, include: { queue: true } });
+    const schedule = await this.prisma.schedule.findUnique({
+      where: { id: scheduleId },
+      include: { queue: true },
+    });
 
     if (!schedule || schedule.isPaused) return 'skipped';
     // One-time ticks carry the runAt they were created for; an edited schedule makes them stale.
@@ -60,7 +63,10 @@ export class ScheduleRunner {
         nextRunAt: nextRunFor(schedule, now),
       },
     });
-    this.log.info({ scheduleId, jobId, created }, created ? 'Schedule fired' : 'Duplicate schedule tick ignored');
+    this.log.info(
+      { scheduleId, jobId, created },
+      created ? 'Schedule fired' : 'Duplicate schedule tick ignored',
+    );
     return created ? 'fired' : 'duplicate';
   }
 }

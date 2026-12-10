@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AllowApiKey, CurrentPrincipal, MinRole } from '../../common/auth/decorators';
@@ -43,7 +55,11 @@ export class JobsController {
   @MinRole('DEVELOPER')
   @HttpCode(200)
   retryFailed(@CurrentPrincipal() principal: Principal, @Body() dto: RetryFailedDto) {
-    return this.actions.retryMany(principal, dto.queueId ? { queueId: dto.queueId } : {}, dto.limit);
+    return this.actions.retryMany(
+      principal,
+      dto.queueId ? { queueId: dto.queueId } : {},
+      dto.limit,
+    );
   }
 
   @Get(':id')

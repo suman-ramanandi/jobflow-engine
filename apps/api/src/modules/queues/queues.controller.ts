@@ -34,7 +34,11 @@ export class QueuesController {
   @Patch(':id')
   @AllowApiKey()
   @MinRole('DEVELOPER')
-  update(@CurrentPrincipal() principal: Principal, @Param('id', UuidParam) id: string, @Body() dto: UpdateQueueDto) {
+  update(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', UuidParam) id: string,
+    @Body() dto: UpdateQueueDto,
+  ) {
     return this.queues.update(principal, id, dto);
   }
 

@@ -42,12 +42,16 @@ export class MetricsController {
   @Public()
   @RawResponse()
   @Get('metrics/prometheus')
-  async scrape(@Headers('authorization') auth: string | undefined, @Res() res: Response): Promise<void> {
+  async scrape(
+    @Headers('authorization') auth: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
     const expected = process.env.METRICS_TOKEN;
     if (expected) {
       const given = Buffer.from(auth?.replace(/^Bearer /i, '') ?? '');
       const want = Buffer.from(expected);
-      if (given.length !== want.length || !timingSafeEqual(given, want)) throw new UnauthorizedException();
+      if (given.length !== want.length || !timingSafeEqual(given, want))
+        throw new UnauthorizedException();
     }
     res.setHeader('Content-Type', this.prometheus.registry.contentType);
     res.send(await this.prometheus.registry.metrics());
@@ -62,12 +66,12 @@ export class MetricsController {
   @Public()
   @Get('ready')
   async ready() {
-    const checks = await Promise.allSettled([
-      this.prisma.$queryRaw`SELECT 1`,
-      this.redis.ping(),
-    ]);
+    const checks = await Promise.allSettled([this.prisma.$queryRaw`SELECT 1`, this.redis.ping()]);
     const [postgres, redis] = checks.map((c) => (c.status === 'fulfilled' ? 'up' : 'down'));
-    const body = { status: postgres === 'up' && redis === 'up' ? 'ready' : 'not_ready', checks: { postgres, redis } };
+    const body = {
+      status: postgres === 'up' && redis === 'up' ? 'ready' : 'not_ready',
+      checks: { postgres, redis },
+    };
     if (body.status !== 'ready') throw new ServiceUnavailableException(body);
     return body;
   }

@@ -33,11 +33,18 @@ export function toPage<T extends { id: string } & Partial<Record<DateField, Date
   const items = hasMore ? rows.slice(0, limit) : rows;
   const last = items[items.length - 1];
   const at = last?.[field];
-  return new Page(items, { limit, nextCursor: hasMore && last && at ? encodeCursor(at, last.id) : null });
+  return new Page(items, {
+    limit,
+    nextCursor: hasMore && last && at ? encodeCursor(at, last.id) : null,
+  });
 }
 
 /** `W` is the Prisma where-input type of the model being paged. */
-export function keysetWhere<W>(cursor: string | undefined, direction: 'asc' | 'desc', field: DateField = 'createdAt'): W {
+export function keysetWhere<W>(
+  cursor: string | undefined,
+  direction: 'asc' | 'desc',
+  field: DateField = 'createdAt',
+): W {
   if (!cursor) return {} as W;
   const { at, id } = decodeCursor(cursor);
   const op = direction === 'desc' ? 'lt' : 'gt';

@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { MemberRole, TransactionClient } from '@jobflow/db';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../../common/audit/audit.service';
@@ -86,8 +92,18 @@ export class AuthService {
       organizationId: membership.organizationId,
       role: membership.role,
     };
-    await this.audit.record(principal, { action: 'user.login', resourceType: 'user', resourceId: user.id });
-    return this.startSession(user.id, membership.organizationId, membership.role, randomUUID(), client);
+    await this.audit.record(principal, {
+      action: 'user.login',
+      resourceType: 'user',
+      resourceId: user.id,
+    });
+    return this.startSession(
+      user.id,
+      membership.organizationId,
+      membership.role,
+      randomUUID(),
+      client,
+    );
   }
 
   /**
@@ -106,7 +122,9 @@ export class AuthService {
     if (stored.expiresAt <= new Date()) throw new UnauthorizedException('Refresh token expired');
 
     const membership = await this.prisma.organizationMember.findUnique({
-      where: { organizationId_userId: { organizationId: stored.organizationId, userId: stored.userId } },
+      where: {
+        organizationId_userId: { organizationId: stored.organizationId, userId: stored.userId },
+      },
     });
     if (!membership) {
       await this.revokeFamily(stored.familyId);
@@ -122,7 +140,13 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
       if (count === 0) return null;
-      const next = await this.persistRefreshToken(tx, session, stored.userId, stored.familyId, client);
+      const next = await this.persistRefreshToken(
+        tx,
+        session,
+        stored.userId,
+        stored.familyId,
+        client,
+      );
       await tx.refreshToken.update({ where: { id: stored.id }, data: { replacedById: next } });
       return session;
     });
@@ -154,7 +178,13 @@ export class AuthService {
     if (!membership) throw new ForbiddenException('Not a member of that organization');
 
     await this.logout(currentRefreshToken);
-    return this.startSession(principal.userId, organizationId, membership.role, randomUUID(), client);
+    return this.startSession(
+      principal.userId,
+      organizationId,
+      membership.role,
+      randomUUID(),
+      client,
+    );
   }
 
   async me(principal: UserPrincipal) {

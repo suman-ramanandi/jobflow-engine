@@ -22,7 +22,9 @@ export class CreateQueueDto {
   applicationId!: string;
 
   @ApiProperty({ example: 'email', description: 'Unique within the application' })
-  @Matches(/^[a-z0-9][a-z0-9._-]*$/, { message: 'name may contain lowercase letters, digits, ".", "_" and "-"' })
+  @Matches(/^[a-z0-9][a-z0-9._-]*$/, {
+    message: 'name may contain lowercase letters, digits, ".", "_" and "-"',
+  })
   @MaxLength(64)
   name!: string;
 
@@ -78,7 +80,10 @@ export class CreateQueueDto {
   @Max(LIMITS.maxDelayMs)
   backoffMaxDelayMs?: number;
 
-  @ApiPropertyOptional({ default: 0.2, description: 'Random spread as a fraction of the delay (0-1)' })
+  @ApiPropertyOptional({
+    default: 0.2,
+    description: 'Random spread as a fraction of the delay (0-1)',
+  })
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -115,7 +120,9 @@ export class CreateQueueDto {
   failedRetentionDays?: number;
 }
 
-export class UpdateQueueDto extends PartialType(OmitType(CreateQueueDto, ['applicationId', 'name'] as const)) {}
+export class UpdateQueueDto extends PartialType(
+  OmitType(CreateQueueDto, ['applicationId', 'name'] as const),
+) {}
 
 export class ListQueuesQuery {
   @ApiPropertyOptional()

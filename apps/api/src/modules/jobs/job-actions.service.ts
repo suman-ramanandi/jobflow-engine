@@ -32,7 +32,9 @@ export class JobActionsService {
   async retry(principal: Principal, id: string): Promise<Job> {
     const job = await this.find(principal, id);
     if (!RETRYABLE.includes(job.status)) {
-      throw new ConflictException(`Only failed or cancelled jobs can be retried (job is ${job.status})`);
+      throw new ConflictException(
+        `Only failed or cancelled jobs can be retried (job is ${job.status})`,
+      );
     }
     return this.resetAndEnqueue(principal, job, 'job.retried');
   }
@@ -77,7 +79,11 @@ export class JobActionsService {
         queueId: updated.queueId,
         data: eventData(updated),
       });
-      await this.audit.record(principal, { action: 'job.cancelled', resourceType: 'job', resourceId: id }, tx);
+      await this.audit.record(
+        principal,
+        { action: 'job.cancelled', resourceType: 'job', resourceId: id },
+        tx,
+      );
       return updated;
     });
 
@@ -122,7 +128,12 @@ export class JobActionsService {
       await tx.job.delete({ where: { id } });
       await this.audit.record(
         principal,
-        { action: 'job.removed', resourceType: 'job', resourceId: id, metadata: { name: job.name } },
+        {
+          action: 'job.removed',
+          resourceType: 'job',
+          resourceId: id,
+          metadata: { name: job.name },
+        },
         tx,
       );
     });

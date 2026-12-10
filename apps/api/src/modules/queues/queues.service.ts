@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma, Queue } from '@jobflow/db';
 import { BullQueueRegistry, recordEvent } from '@jobflow/shared';
 import { AuditService } from '../../common/audit/audit.service';
@@ -18,11 +23,17 @@ export class QueuesService {
 
   async list(principal: Principal, query: ListQueuesQuery) {
     const queues = await this.prisma.queue.findMany({
-      where: { ...tenantScope(principal), ...(query.applicationId && { applicationId: query.applicationId }) },
+      where: {
+        ...tenantScope(principal),
+        ...(query.applicationId && { applicationId: query.applicationId }),
+      },
       include: { application: { select: { id: true, name: true, slug: true } } },
       orderBy: [{ applicationId: 'asc' }, { name: 'asc' }],
     });
-    const stats = await this.health.statsFor(principal.organizationId, queues.map((q) => q.id));
+    const stats = await this.health.statsFor(
+      principal.organizationId,
+      queues.map((q) => q.id),
+    );
     return queues.map((queue) => {
       const s = stats.get(queue.id)!;
       return { ...queue, stats: s, ...this.health.assess(queue, s) };
@@ -37,12 +48,17 @@ export class QueuesService {
     if (!queue) throw new NotFoundException('Queue not found');
 
     const stats = (await this.health.statsFor(principal.organizationId, [id])).get(id)!;
-    const live = await this.registry.get(id).getJobCounts('waiting', 'active', 'delayed', 'prioritized', 'paused');
+    const live = await this.registry
+      .get(id)
+      .getJobCounts('waiting', 'active', 'delayed', 'prioritized', 'paused');
     return { ...queue, stats, broker: live, ...this.health.assess(queue, stats) };
   }
 
   /** Resolve a queue for job submission, by id or by name within an application. */
-  async resolve(principal: Principal, ref: { queueId?: string; queue?: string; applicationId?: string }) {
+  async resolve(
+    principal: Principal,
+    ref: { queueId?: string; queue?: string; applicationId?: string },
+  ) {
     const scope = tenantScope(principal);
     let queue: Queue | null = null;
     if (ref.queueId) {
@@ -50,7 +66,9 @@ export class QueuesService {
     } else if (ref.queue) {
       const applicationId = scope.applicationId ?? ref.applicationId;
       if (!applicationId) {
-        throw new BadRequestException('applicationId is required when referring to a queue by name');
+        throw new BadRequestException(
+          'applicationId is required when referring to a queue by name',
+        );
       }
       queue = await this.prisma.queue.findFirst({
         where: { organizationId: scope.organizationId, applicationId, name: ref.queue },
@@ -76,13 +94,21 @@ export class QueuesService {
     const clash = await this.prisma.queue.findUnique({
       where: { applicationId_name: { applicationId: dto.applicationId, name: dto.name } },
     });
-    if (clash) throw new ConflictException(`Queue "${dto.name}" already exists in this application`);
+    if (clash)
+      throw new ConflictException(`Queue "${dto.name}" already exists in this application`);
 
     const queue = await this.prisma.$transaction(async (tx) => {
-      const queue = await tx.queue.create({ data: { ...dto, organizationId: principal.organizationId } });
+      const queue = await tx.queue.create({
+        data: { ...dto, organizationId: principal.organizationId },
+      });
       await this.audit.record(
         principal,
-        { action: 'queue.created', resourceType: 'queue', resourceId: queue.id, metadata: { name: queue.name } },
+        {
+          action: 'queue.created',
+          resourceType: 'queue',
+          resourceId: queue.id,
+          metadata: { name: queue.name },
+        },
         tx,
       );
       return queue;
@@ -99,7 +125,12 @@ export class QueuesService {
       const queue = await tx.queue.update({ where: { id }, data: dto });
       await this.audit.record(
         principal,
-        { action: 'queue.updated', resourceType: 'queue', resourceId: id, metadata: dto as Prisma.InputJsonObject },
+        {
+          action: 'queue.updated',
+          resourceType: 'queue',
+          resourceId: id,
+          metadata: dto as Prisma.InputJsonObject,
+        },
         tx,
       );
       return queue;
@@ -124,7 +155,9 @@ export class QueuesService {
     const queue = await this.findOwned(principal, id);
     const active = await this.prisma.job.count({ where: { queueId: id, status: 'ACTIVE' } });
     if (active > 0) {
-      throw new ConflictException(`${active} job(s) are still running; pause the queue and retry once they finish`);
+      throw new ConflictException(
+        `${active} job(s) are still running; pause the queue and retry once they finish`,
+      );
     }
 
     await this.registry.get(id).pause();
@@ -132,7 +165,12 @@ export class QueuesService {
       await tx.queue.delete({ where: { id } });
       await this.audit.record(
         principal,
-        { action: 'queue.deleted', resourceType: 'queue', resourceId: id, metadata: { name: queue.name } },
+        {
+          action: 'queue.deleted',
+          resourceType: 'queue',
+          resourceId: id,
+          metadata: { name: queue.name },
+        },
         tx,
       );
     });
@@ -151,7 +189,11 @@ export class QueuesService {
       });
       await this.audit.record(
         principal,
-        { action: paused ? 'queue.paused' : 'queue.resumed', resourceType: 'queue', resourceId: id },
+        {
+          action: paused ? 'queue.paused' : 'queue.resumed',
+          resourceType: 'queue',
+          resourceId: id,
+        },
         tx,
       );
       return queue;
@@ -185,7 +227,12 @@ export class QueuesService {
 
 type LimitConfig = Pick<
   Partial<Queue>,
-  'rateLimitMax' | 'rateLimitDurationMs' | 'backoffType' | 'backoffCustomDelaysMs' | 'backoffDelayMs' | 'backoffMaxDelayMs'
+  | 'rateLimitMax'
+  | 'rateLimitDurationMs'
+  | 'backoffType'
+  | 'backoffCustomDelaysMs'
+  | 'backoffDelayMs'
+  | 'backoffMaxDelayMs'
 >;
 
 function validateConfig(config: LimitConfig): void {

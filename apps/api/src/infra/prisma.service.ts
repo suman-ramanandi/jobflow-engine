@@ -1,11 +1,11 @@
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { PrismaClient } from '@jobflow/db';
+import { PrismaClient, withApplicationName } from '@jobflow/db';
 import { ENV, type Env } from '../config/env';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor(@Inject(ENV) env: Env) {
-    super({ datasourceUrl: env.DATABASE_URL, log: ['warn', 'error'] });
+    super({ datasourceUrl: withApplicationName(env.DATABASE_URL, 'jobflow-api'), log: ['warn'] });
   }
 
   async onModuleInit(): Promise<void> {

@@ -1,5 +1,10 @@
 import type { PrismaClient } from '@jobflow/db';
-import { enqueueJob, recordEvent, type BullQueueRegistry, type ScheduleSync } from '@jobflow/shared';
+import {
+  enqueueJob,
+  recordEvent,
+  type BullQueueRegistry,
+  type ScheduleSync,
+} from '@jobflow/shared';
 import type { Logger } from 'pino';
 import type { SchedulerConfig } from './config';
 
@@ -55,10 +60,18 @@ export class Maintenance {
           type: 'worker.offline',
           organizationId: worker.organizationId,
           workerId: worker.id,
-          data: { workerId: worker.id, name: worker.name, hostname: worker.hostname, reason: 'heartbeat_timeout' },
+          data: {
+            workerId: worker.id,
+            name: worker.name,
+            hostname: worker.hostname,
+            reason: 'heartbeat_timeout',
+          },
         });
       });
-      this.log.warn({ workerId: worker.id, name: worker.name }, 'Worker missed heartbeats; marked offline');
+      this.log.warn(
+        { workerId: worker.id, name: worker.name },
+        'Worker missed heartbeats; marked offline',
+      );
     }
     return silent.length;
   }
@@ -66,7 +79,11 @@ export class Maintenance {
   /** Jobs committed to Postgres whose enqueue to Redis never happened (crash or Redis outage). */
   async reconcileEnqueue(): Promise<number> {
     const stuck = await this.prisma.job.findMany({
-      where: { enqueuedAt: null, status: { in: ['WAITING', 'DELAYED'] }, createdAt: { lt: new Date(Date.now() - 10_000) } },
+      where: {
+        enqueuedAt: null,
+        status: { in: ['WAITING', 'DELAYED'] },
+        createdAt: { lt: new Date(Date.now() - 10_000) },
+      },
       orderBy: { createdAt: 'asc' },
       take: 500,
     });
@@ -75,7 +92,8 @@ export class Maintenance {
       const result = await enqueueJob(this.prisma, this.registry, job);
       if (result.enqueuedAt) enqueued++;
     }
-    if (stuck.length) this.log.info({ found: stuck.length, enqueued }, 'Reconciled unenqueued jobs');
+    if (stuck.length)
+      this.log.info({ found: stuck.length, enqueued }, 'Reconciled unenqueued jobs');
     return enqueued;
   }
 
@@ -100,31 +118,55 @@ export class Maintenance {
       select: { id: true, completedRetentionDays: true, failedRetentionDays: true },
     });
     for (const queue of queues) {
-      removed.jobs += await this.deleteInBatches((ids) => this.prisma.job.deleteMany({ where: { id: { in: ids } } }), () =>
-        this.prisma.job.findMany({
-          where: {
-            queueId: queue.id,
-            OR: [
-              { status: 'COMPLETED', completedAt: { lt: new Date(now - queue.completedRetentionDays * DAY_MS) } },
-              { status: 'FAILED', failedAt: { lt: new Date(now - queue.failedRetentionDays * DAY_MS) } },
-              { status: 'CANCELLED', cancelledAt: { lt: new Date(now - queue.failedRetentionDays * DAY_MS) } },
-            ],
-          },
-          select: { id: true },
-          take: DELETE_BATCH,
-        }),
+      removed.jobs += await this.deleteInBatches(
+        (ids) => this.prisma.job.deleteMany({ where: { id: { in: ids } } }),
+        () =>
+          this.prisma.job.findMany({
+            where: {
+              queueId: queue.id,
+              OR: [
+                {
+                  status: 'COMPLETED',
+                  completedAt: { lt: new Date(now - queue.completedRetentionDays * DAY_MS) },
+                },
+                {
+                  status: 'FAILED',
+                  failedAt: { lt: new Date(now - queue.failedRetentionDays * DAY_MS) },
+                },
+                {
+                  status: 'CANCELLED',
+                  cancelledAt: { lt: new Date(now - queue.failedRetentionDays * DAY_MS) },
+                },
+              ],
+            },
+            select: { id: true },
+            take: DELETE_BATCH,
+          }),
       );
     }
 
     const [events, outbox, idempotency, tokens, workers, audit] = await Promise.all([
-      this.prisma.jobEvent.deleteMany({ where: { createdAt: { lt: new Date(now - this.config.EVENT_RETENTION_DAYS * DAY_MS) } } }),
-      this.prisma.outboxEvent.deleteMany({ where: { publishedAt: { lt: new Date(now - DAY_MS) } } }),
+      this.prisma.jobEvent.deleteMany({
+        where: { createdAt: { lt: new Date(now - this.config.EVENT_RETENTION_DAYS * DAY_MS) } },
+      }),
+      this.prisma.outboxEvent.deleteMany({
+        where: { publishedAt: { lt: new Date(now - DAY_MS) } },
+      }),
       this.prisma.idempotencyRecord.deleteMany({ where: { expiresAt: { lt: new Date(now) } } }),
       this.prisma.refreshToken.deleteMany({
-        where: { OR: [{ expiresAt: { lt: new Date(now) } }, { revokedAt: { lt: new Date(now - 7 * DAY_MS) } }] },
+        where: {
+          OR: [
+            { expiresAt: { lt: new Date(now) } },
+            { revokedAt: { lt: new Date(now - 7 * DAY_MS) } },
+          ],
+        },
       }),
-      this.prisma.worker.deleteMany({ where: { status: 'OFFLINE', lastHeartbeatAt: { lt: new Date(now - 7 * DAY_MS) } } }),
-      this.prisma.auditLog.deleteMany({ where: { createdAt: { lt: new Date(now - this.config.AUDIT_RETENTION_DAYS * DAY_MS) } } }),
+      this.prisma.worker.deleteMany({
+        where: { status: 'OFFLINE', lastHeartbeatAt: { lt: new Date(now - 7 * DAY_MS) } },
+      }),
+      this.prisma.auditLog.deleteMany({
+        where: { createdAt: { lt: new Date(now - this.config.AUDIT_RETENTION_DAYS * DAY_MS) } },
+      }),
     ]);
     Object.assign(removed, {
       events: events.count,

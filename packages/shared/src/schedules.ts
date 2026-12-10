@@ -36,9 +36,13 @@ export function nextCronRun(expression: string, tz: string, after = new Date()):
   return parseExpression(expression, { tz, currentDate: after }).next().toDate();
 }
 
-export function nextRunFor(schedule: Pick<Schedule, 'cronExpression' | 'timezone' | 'runAt' | 'isPaused'>, after = new Date()): Date | null {
+export function nextRunFor(
+  schedule: Pick<Schedule, 'cronExpression' | 'timezone' | 'runAt' | 'isPaused'>,
+  after = new Date(),
+): Date | null {
   if (schedule.isPaused) return null;
-  if (schedule.cronExpression) return nextCronRun(schedule.cronExpression, schedule.timezone, after);
+  if (schedule.cronExpression)
+    return nextCronRun(schedule.cronExpression, schedule.timezone, after);
   if (schedule.runAt && schedule.runAt > after) return schedule.runAt;
   return null;
 }
@@ -65,7 +69,11 @@ export class ScheduleSync {
       await this.queue.upsertJobScheduler(
         schedule.id,
         { pattern: schedule.cronExpression, tz: schedule.timezone },
-        { name: 'tick', data: { scheduleId: schedule.id }, opts: { removeOnComplete: 100, removeOnFail: 100 } },
+        {
+          name: 'tick',
+          data: { scheduleId: schedule.id },
+          opts: { removeOnComplete: 100, removeOnFail: 100 },
+        },
       );
       return;
     }

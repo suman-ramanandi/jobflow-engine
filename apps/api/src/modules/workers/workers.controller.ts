@@ -32,7 +32,10 @@ export class WorkersController {
       orderBy: [{ status: 'asc' }, { lastHeartbeatAt: 'desc' }],
       take: 500,
     });
-    return workers.map((w) => ({ ...w, utilization: w.concurrency ? w.activeJobs / w.concurrency : 0 }));
+    return workers.map((w) => ({
+      ...w,
+      utilization: w.concurrency ? w.activeJobs / w.concurrency : 0,
+    }));
   }
 
   @Get(':id')
@@ -44,7 +47,14 @@ export class WorkersController {
     const [currentJobs, recentExecutions] = await Promise.all([
       this.prisma.job.findMany({
         where: { organizationId: principal.organizationId, workerId: id, status: 'ACTIVE' },
-        select: { id: true, name: true, queueId: true, startedAt: true, attempts: true, queue: { select: { name: true } } },
+        select: {
+          id: true,
+          name: true,
+          queueId: true,
+          startedAt: true,
+          attempts: true,
+          queue: { select: { name: true } },
+        },
         orderBy: { startedAt: 'asc' },
       }),
       this.prisma.jobExecution.findMany({

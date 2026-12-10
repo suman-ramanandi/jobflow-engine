@@ -11,9 +11,14 @@ import { CursorQuery } from '../../common/http/pagination.dto';
 import { PrismaService } from '../../infra/prisma.service';
 
 class ListEventsQuery extends CursorQuery {
-  @ApiPropertyOptional({ description: 'Comma-separated event types', example: 'job.failed,job.retrying' })
+  @ApiPropertyOptional({
+    description: 'Comma-separated event types',
+    example: 'job.failed,job.retrying',
+  })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.split(',').map((v) => v.trim()) : value))
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.split(',').map((v) => v.trim()) : value,
+  )
   @IsIn(EVENT_TYPES as unknown as string[], { each: true })
   type?: string[];
 
