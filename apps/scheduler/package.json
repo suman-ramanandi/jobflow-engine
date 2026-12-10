@@ -14,7 +14,7 @@
     "@jobflow/shared": "workspace:*",
     "bullmq": "^5.61.0",
     "pino": "^9.11.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@jobflow/config": "workspace:*",

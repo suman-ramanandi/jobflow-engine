@@ -1,13 +1,7 @@
-const base = { preset: 'ts-jest', testEnvironment: 'node' };
-
+// Worker behaviour against real Postgres and Redis is covered by the system tests in /tests.
 module.exports = {
-  projects: [
-    { ...base, displayName: 'unit', roots: ['<rootDir>/src'], testMatch: ['**/*.spec.ts'] },
-    {
-      ...base,
-      displayName: 'integration',
-      roots: ['<rootDir>/test'],
-      testMatch: ['**/*.int-spec.ts'],
-    },
-  ],
+  preset: 'ts-jest',
+  testEnvironment: 'node',
+  roots: ['<rootDir>/src'],
+  testMatch: ['**/*.spec.ts'],
 };

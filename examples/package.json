@@ -13,11 +13,11 @@
   "dependencies": {
     "@jobflow/sdk": "workspace:*",
     "@jobflow/worker": "workspace:*",
-    "nodemailer": "^6.10.1",
-    "sharp": "^0.34.4"
+    "nodemailer": "^10.6.6",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@jobflow/config": "workspace:*",
-    "@types/nodemailer": "^6.4.17"
+    "@types/nodemailer": "^8.0.2"
   }
 }

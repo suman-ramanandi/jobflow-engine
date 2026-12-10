@@ -13,7 +13,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
-    "test:integration": "pnpm -r run test:integration",
+    "test:integration": "pnpm -r --workspace-concurrency=1 run test:integration",
     "db:migrate": "pnpm --filter @jobflow/db run migrate:deploy",
     "db:seed": "pnpm --filter @jobflow/api run seed:demo",
     "dev:api": "pnpm --filter @jobflow/api run dev",

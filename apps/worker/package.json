@@ -12,8 +12,7 @@
     "typecheck": "tsc --noEmit",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch dist/main.js",
     "start": "node dist/main.js",
-    "test": "jest --selectProjects unit",
-    "test:integration": "jest --selectProjects integration --runInBand"
+    "test": "jest"
   },
   "dependencies": {
     "@jobflow/db": "workspace:*",
@@ -21,7 +20,7 @@
     "bullmq": "^5.61.0",
     "pino": "^9.11.0",
     "prom-client": "^15.1.3",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@jobflow/config": "workspace:*",
