@@ -15,7 +15,7 @@
     "test": "pnpm -r run test",
     "test:integration": "pnpm -r run test:integration",
     "db:migrate": "pnpm --filter @jobflow/db run migrate:deploy",
-    "db:seed": "pnpm --filter @jobflow/db run seed",
+    "db:seed": "pnpm --filter @jobflow/api run seed:demo",
     "dev:api": "pnpm --filter @jobflow/api run dev",
     "dev:worker": "pnpm --filter @jobflow/worker run dev",
     "dev:scheduler": "pnpm --filter @jobflow/scheduler run dev",
