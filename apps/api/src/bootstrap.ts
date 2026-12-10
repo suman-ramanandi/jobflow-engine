@@ -43,7 +43,7 @@ export async function createApp(
   const env = app.get<Env>(ENV);
   if (options.logger !== false) app.useLogger(app.get(Logger));
 
-  if (env.TRUST_PROXY) app.set('trust proxy', 1);
+  if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY);
   app.disable('x-powered-by');
 
   app.use((req: Request, res: Response, next: NextFunction) => {

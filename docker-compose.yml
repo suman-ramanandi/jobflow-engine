@@ -64,7 +64,8 @@ services:
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
       REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-14}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      TRUST_PROXY: 'true'
+      # nginx is one hop; add one for each proxy in front of it (2 behind Caddy).
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       JOBFLOW_MAX_PAYLOAD_BYTES: ${JOBFLOW_MAX_PAYLOAD_BYTES:-262144}
       METRICS_TOKEN: ${METRICS_TOKEN:-}

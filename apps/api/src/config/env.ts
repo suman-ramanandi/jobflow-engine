@@ -26,10 +26,13 @@ const schema = z.object({
     .transform((v) => v === 'true'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),
+  // Number of reverse proxies in front of the API ("true" means one). Gets client IPs
+  // right for rate limiting and audit logs.
   TRUST_PROXY: z
-    .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
+    .string()
+    .regex(/^(true|false|\d*)$/, 'expected true, false or a number of proxy hops')
+    .default('')
+    .transform((v) => (v === 'true' ? 1 : Number(v === 'false' ? 0 : v))),
 });
 
 export type Env = z.infer<typeof schema>;
