@@ -68,6 +68,10 @@ export function resolveJobSettings(
     timeoutMs: overrides.timeoutMs ?? queue.defaultTimeoutMs,
     delayMs,
     scheduledFor: delayMs > 0 ? new Date(now.getTime() + delayMs) : null,
-    backoff: { ...queueBackoffPolicy(queue), ...overrides.backoff },
+    backoff: { ...queueBackoffPolicy(queue), ...definedOnly(overrides.backoff ?? {}) },
   };
+}
+
+function definedOnly<T extends object>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
