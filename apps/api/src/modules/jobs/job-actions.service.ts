@@ -6,6 +6,7 @@ import {
   enqueueJob,
   eventData,
   recordEvent,
+  recordWaiting,
   submitJob,
   toBullPriority,
   type Redis,
@@ -184,7 +185,9 @@ export class JobActionsService {
       });
       if (count === 0) throw new ConflictException('Job is no longer in a retryable state');
       await this.audit.record(principal, { action, resourceType: 'job', resourceId: job.id }, tx);
-      return tx.job.findUniqueOrThrow({ where: { id: job.id } });
+      const reset = await tx.job.findUniqueOrThrow({ where: { id: job.id } });
+      await recordWaiting(tx, reset);
+      return reset;
     });
 
     return enqueueJob(this.prisma, this.registry, reset);
