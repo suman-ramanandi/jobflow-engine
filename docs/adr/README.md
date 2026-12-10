@@ -14,3 +14,4 @@ Add a new one rather than rewriting an old one; mark the old one superseded.
 | [0007](0007-auth-tokens.md)              | Memory-only access tokens, rotating cookie refresh tokens | Accepted |
 | [0008](0008-api-key-storage.md)          | API keys as prefix + SHA-256 hash                         | Accepted |
 | [0009](0009-password-hashing.md)         | scrypt for passwords                                      | Accepted |
+| [0010](0010-row-level-security.md)       | Postgres row-level security under the application scoping | Accepted |

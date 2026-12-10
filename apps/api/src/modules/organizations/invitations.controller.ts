@@ -2,6 +2,7 @@ import { Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentPrincipal, Public } from '../../common/auth/decorators';
 import { requireUser, type Principal } from '../../common/auth/principal';
+import { CrossTenant } from '../../common/auth/tenant-context.interceptor';
 import { InvitationTokenPipe } from './invitation-token.pipe';
 import { InvitationsService } from './invitations.service';
 
@@ -19,6 +20,8 @@ export class InvitationsController {
 
   @Post(':token/accept')
   @ApiBearerAuth()
+  // The invitation belongs to the organization being joined, not the caller's current one.
+  @CrossTenant()
   @HttpCode(200)
   accept(
     @CurrentPrincipal() principal: Principal,

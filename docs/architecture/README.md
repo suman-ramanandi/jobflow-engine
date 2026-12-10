@@ -244,13 +244,17 @@ application level), and every query goes through `tenantScope(principal)`, which
 both. An API key's principal is pinned to its application, so a key can never reach
 another application's queues even inside the same organization.
 
+Underneath that, Postgres row-level security limits each API request to its own
+organization's rows, so a query that forgot the scope returns nothing rather than
+someone else's data ([ADR 0010](../adr/0010-row-level-security.md)).
+
 ## Security notes
 
 - Passwords: scrypt (N=2^17) with a per-user salt.
 - Access tokens: short-lived JWTs kept in memory by the dashboard. The role inside is
   only a hint: each request and WebSocket handshake reads the current membership, so a
-  demotion or removal applies immediately. An open WebSocket keeps receiving events
-  until its token expires (at most 15 minutes).
+  demotion or removal applies immediately, and removing a member also closes their
+  open WebSocket connections.
 - Refresh tokens: random, stored as HMAC hashes, sent as an httpOnly SameSite=Strict
   cookie scoped to `/api/v1/auth`, rotated on every use. Reusing an old one revokes
   the whole family.

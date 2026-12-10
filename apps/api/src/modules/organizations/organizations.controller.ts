@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } fr
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentPrincipal, MinRole } from '../../common/auth/decorators';
 import { requireUser, type Principal } from '../../common/auth/principal';
+import { CrossTenant } from '../../common/auth/tenant-context.interceptor';
 import { CursorQuery } from '../../common/http/pagination.dto';
 import { UuidParam } from '../../common/http/uuid.pipe';
 import {
@@ -30,6 +31,7 @@ export class OrganizationsController {
   }
 
   @Post()
+  @CrossTenant()
   create(@CurrentPrincipal() principal: Principal, @Body() dto: CreateOrganizationDto) {
     return this.organizations.create(requireUser(principal), dto.name);
   }

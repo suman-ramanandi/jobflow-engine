@@ -66,9 +66,10 @@ Tracks the initial build against the project spec. Updated at the end of each ph
 - OpenTelemetry tracing in the API, worker and scheduler; trace context carried in the
   job data so a job's worker spans join the request that submitted it; Collector and
   Jaeger behind the `tracing` Compose profile
+- Postgres row-level security on tenant tables, applied to every signed-in API request
+  through a transaction-local role switch (ADR 0010)
 
 ## Not done yet
 
-- Postgres row-level security as a second isolation layer
 - Playwright end-to-end tests in CI (the dashboard was smoke tested with Playwright by
   hand during the build)

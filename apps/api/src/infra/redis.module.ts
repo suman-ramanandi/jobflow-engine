@@ -1,14 +1,14 @@
 import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { BullQueueRegistry, createRedis, ScheduleSync, type Redis } from '@jobflow/shared';
 import { ENV, type Env } from '../config/env';
-import { PrismaService } from './prisma.service';
+import { prismaProvider, PrismaService } from './prisma.service';
 
 export const REDIS = Symbol('REDIS');
 
 @Global()
 @Module({
   providers: [
-    PrismaService,
+    prismaProvider,
     {
       provide: REDIS,
       inject: [ENV],
@@ -30,6 +30,7 @@ export const REDIS = Symbol('REDIS');
 export class InfraModule implements OnApplicationShutdown {
   constructor(
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly prisma: PrismaService,
     private readonly registry: BullQueueRegistry,
     private readonly scheduleSync: ScheduleSync,
   ) {}
@@ -38,5 +39,6 @@ export class InfraModule implements OnApplicationShutdown {
     await this.registry.close();
     await this.scheduleSync.close();
     this.redis.disconnect();
+    await this.prisma.$disconnect();
   }
 }

@@ -16,5 +16,5 @@ try cross-tenant access on every resource type.
 ## Consequences
 
 - Cheap and portable; no database roles per tenant.
-- It relies on discipline. Postgres row-level security would be a stronger second line
-  and is worth adding if the codebase grows many contributors.
+- It relies on discipline. Postgres row-level security now sits underneath as a second
+  line; see [0010](0010-row-level-security.md).
