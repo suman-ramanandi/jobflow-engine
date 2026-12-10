@@ -58,11 +58,15 @@ export async function createApp(
     );
   });
 
+  // upgrade-insecure-requests would send the docs page's own assets to https on a
+  // plain-http install (localhost, or before TLS is set up), leaving it blank.
   app.use(
-    '/api/docs',
-    helmet({ contentSecurityPolicy: { directives: { scriptSrc: ["'self'", "'unsafe-inline'"] } } }),
+    helmet({
+      contentSecurityPolicy: {
+        directives: { upgradeInsecureRequests: env.COOKIE_SECURE ? [] : null },
+      },
+    }),
   );
-  app.use(helmet());
   app.use(cookieParser());
   // Leaves room for the JSON envelope around a max-size payload.
   const bodyLimit = Number(process.env.JOBFLOW_MAX_PAYLOAD_BYTES ?? 262_144) + 64 * 1024;
