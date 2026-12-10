@@ -1,0 +1,69 @@
+{
+  "runId": "2026-12-10t11-13-58-578z",
+  "queueId": "6b0fd252-93a8-49dc-9f89-fde49750a16d",
+  "config": {
+    "jobs": 5000,
+    "producers": 50,
+    "workMs": 10,
+    "failRate": 0,
+    "concurrency": 100
+  },
+  "jobsSeen": 5000,
+  "completed": 5000,
+  "failed": 0,
+  "failurePercent": 0,
+  "submitRatePerSecond": 142.81633818908884,
+  "throughputPerSecond": 142.9633441985475,
+  "wallClockSeconds": 34.974,
+  "latencyMs": {
+    "submit": {
+      "avg": 349.2,
+      "p50": 341.7,
+      "p95": 441.7,
+      "p99": 490.5,
+      "max": 796.4
+    },
+    "queueWait": {
+      "avg": 46.4,
+      "p50": 42,
+      "p95": 78,
+      "p99": 95,
+      "max": 128
+    },
+    "execution": {
+      "avg": 10.9,
+      "p50": 10,
+      "p95": 14,
+      "p99": 17,
+      "max": 28
+    },
+    "endToEnd": {
+      "avg": 79.2,
+      "p50": 77,
+      "p95": 110,
+      "p99": 130,
+      "max": 183
+    }
+  },
+  "slotUtilizationPercent": 1.553925773431692,
+  "backlog": {
+    "peak": 10,
+    "samples": [
+      0, 8, 1, 0, 4, 2, 3, 7, 4, 4, 5, 10, 3, 7, 4, 6, 5, 5, 6, 7, 8, 8, 7, 3, 2, 8, 2, 8, 0
+    ]
+  },
+  "resources": {
+    "api": {
+      "cpuCores": 1.1,
+      "peakRssMb": 342.6
+    },
+    "worker1": {
+      "cpuCores": 0.5,
+      "peakRssMb": 185.3
+    },
+    "worker2": {
+      "cpuCores": 0.6,
+      "peakRssMb": 134.1
+    }
+  }
+}

@@ -70,7 +70,5 @@ Tracks the initial build against the project spec. Updated at the end of each ph
   through a transaction-local role switch (ADR 0010)
 - Playwright browser tests for the main dashboard flows, run in CI against the Compose
   stack
-
-## Not done yet
-
-- A recorded benchmark run with the hardware it ran on
+- Benchmark now samples backlog and per-service CPU/memory and can measure a backlog
+  drain; a recorded run on a 4-vCPU VM is in docs/benchmarks
