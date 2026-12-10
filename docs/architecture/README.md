@@ -11,8 +11,8 @@ JobFlow is a modular monolith split into three processes that share code through
 
 Postgres is the source of truth. Redis holds the BullMQ queues (job ids and enough
 to route them), locks, rate limiters and a pub/sub channel for live events. If Redis
-is wiped, nothing is lost that can't be rebuilt from Postgres: the reconciler
-re-enqueues jobs whose rows say they should be waiting.
+is wiped, nothing is lost that can't be rebuilt from Postgres; see
+[Losing Redis](#losing-redis) for how and what it costs.
 
 ## Components
 
@@ -127,15 +127,41 @@ stateDiagram-v2
   OFFLINE --> [*]
 ```
 
-Claiming is a guarded update: the processor moves the row to `ACTIVE` only if it is in
-a claimable state, so a job that BullMQ hands to two workers (after a stall, say)
-can't be recorded as running twice at once. If a worker dies, BullMQ notices the lock
-expired at the next stalled check, the row goes to `STALLED`, and another worker
-picks the job up. After `WORKER_MAX_STALLED_COUNT` stalls it is dead-lettered.
+Claiming is a guarded update: the processor moves the row to `ACTIVE` and stamps its
+own `workerId` and `startedAt`. Delivery is at-least-once, so the handler can run
+twice: a worker that froze past its lock keeps running while BullMQ hands the job to
+another one. What can't happen is the late run overwriting the newer one. Outcome
+writes (`COMPLETED`, `RETRYING`, `FAILED`) match on `workerId` and `startedAt`, so
+only the current claim can record a result; the stale one is logged and dropped.
+If a worker dies, BullMQ notices the lock expired at the next stalled check, the row
+goes to `STALLED`, and another worker picks the job up. After
+`WORKER_MAX_STALLED_COUNT` stalls it is dead-lettered.
 
-When Postgres is unreachable mid-job, the worker retries the write a few times, then
-moves the BullMQ job back to delayed rather than losing the result or burning an
-attempt on an infrastructure problem.
+Postgres being unreachable is handled at two points. At claim time the worker moves
+the BullMQ job back to delayed without spending an attempt. After the handler has
+finished, the worker keeps retrying the outcome write for up to two minutes; past
+that it gives the job back to BullMQ, which runs it again (handlers must be
+idempotent). If that was the last attempt, the `sweep-abandoned` task later finds the
+`ACTIVE` row whose BullMQ job has finished and dead-letters it with reason
+`outcome_not_recorded`, so it shows up for an operator instead of staying `ACTIVE`.
+
+### Losing Redis
+
+The scheduler keeps a marker key (`jobflow:broker-epoch`) in Redis and checks it every
+15 seconds from a plain timer, because BullMQ's own job schedulers vanish with the
+data. When the key is missing (`FLUSHALL`, failover to an empty replica, a Redis
+without persistence restarting), one scheduler instance takes a lock and rebuilds:
+
+1. the maintenance job schedulers and every schedule's job scheduler,
+2. each queue's pause flag, global concurrency and rate limit,
+3. every `WAITING`, `DELAYED`, `RETRYING`, `ACTIVE` or `STALLED` job that BullMQ no
+   longer knows about. An interrupted attempt is not counted twice.
+
+Jobs that were mid-run when Redis lost them run again. Live events published while
+Redis was down never reach open browsers; the job rows and event history in Postgres
+are complete, so a page reload shows the real state.
+Partial loss is not detected: Redis must run with `maxmemory-policy noeviction` (the
+compose file sets it) and should use AOF persistence.
 
 ## Retries
 
@@ -182,7 +208,9 @@ sequenceDiagram
   G->>B: emit to sockets in that organization's room, matching their filter
 ```
 
-The outbox means an event is published if and only if the change committed. Every API
+The outbox means an event is published only if the change committed, and at least
+once: a relay that dies between `PUBLISH` and marking the batch sends it again, so
+consumers should treat events as notifications, not as an exact log. Every API
 instance runs the relay, but a transaction-level advisory lock keeps only one of them
 draining at a time. Every instance subscribes, so a browser can be connected to any of
 them.
@@ -219,7 +247,10 @@ another application's queues even inside the same organization.
 ## Security notes
 
 - Passwords: scrypt (N=2^17) with a per-user salt.
-- Access tokens: short-lived JWTs kept in memory by the dashboard.
+- Access tokens: short-lived JWTs kept in memory by the dashboard. The role inside is
+  only a hint: each request and WebSocket handshake reads the current membership, so a
+  demotion or removal applies immediately. An open WebSocket keeps receiving events
+  until its token expires (at most 15 minutes).
 - Refresh tokens: random, stored as HMAC hashes, sent as an httpOnly SameSite=Strict
   cookie scoped to `/api/v1/auth`, rotated on every use. Reusing an old one revokes
   the whole family.
