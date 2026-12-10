@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: jobflow-api
+    metrics_path: /api/v1/metrics/prometheus
+    static_configs:
+      - targets: ['api:3000']
+    # If METRICS_TOKEN is set on the api, uncomment and match it:
+    # authorization:
+    #   credentials: change-me
+
+  - job_name: jobflow-worker
+    metrics_path: /metrics
+    dns_sd_configs:
+      # Finds every replica after `docker compose up --scale worker=N`.
+      - names: ['worker']
+        type: A
+        port: 9464
