@@ -1,3 +1,5 @@
+import { PrismaService } from '../src/infra/prisma.service';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { auth, createTenant, register, startApp, type Tenant, type TestApp } from './helpers';
 
@@ -170,6 +172,128 @@ describe('tenant isolation and roles', () => {
       .set(auth(devToken))
       .send({ email: viewer.email, role: 'ADMIN' })
       .expect(403);
+  });
+
+  it('applies a demotion or removal to tokens that were issued before it', async () => {
+    const member = await register(t.http);
+    const added = await request(t.http)
+      .post('/api/v1/organizations/current/members')
+      .set(auth(alice.token))
+      .send({ email: member.email, role: 'DEVELOPER' })
+      .expect(201);
+    const memberId = added.body.data.id as string;
+    const login = await request(t.http)
+      .post('/api/v1/auth/login')
+      .send({ email: member.email, password: 'correct-horse-battery' })
+      .expect(200);
+    const switched = await request(t.http)
+      .post('/api/v1/auth/switch-organization')
+      .set(auth(login.body.data.accessToken))
+      .send({ organizationId: alice.organizationId })
+      .expect(200);
+    const token = switched.body.data.accessToken as string;
+    const submit = () =>
+      request(t.http)
+        .post('/api/v1/jobs')
+        .set(auth(token))
+        .send({ queueId: alice.queueId, name: 'x', payload: {} });
+
+    await submit().expect(201);
+
+    await request(t.http)
+      .patch(`/api/v1/organizations/current/members/${memberId}`)
+      .set(auth(alice.token))
+      .send({ role: 'VIEWER' })
+      .expect(200);
+    await submit().expect(403);
+
+    await request(t.http)
+      .delete(`/api/v1/organizations/current/members/${memberId}`)
+      .set(auth(alice.token))
+      .expect(204);
+    await request(t.http).get(`/api/v1/queues/${alice.queueId}`).set(auth(token)).expect(401);
+  });
+
+  it('keeps one owner when two owners demote each other at the same time', async () => {
+    const owner = await createTenant(t.http);
+    const second = await register(t.http);
+    await request(t.http)
+      .post('/api/v1/organizations/current/members')
+      .set(auth(owner.token))
+      .send({ email: second.email, role: 'OWNER' })
+      .expect(201);
+    const login = await request(t.http)
+      .post('/api/v1/auth/login')
+      .send({ email: second.email, password: 'correct-horse-battery' })
+      .expect(200);
+    const secondToken = (
+      await request(t.http)
+        .post('/api/v1/auth/switch-organization')
+        .set(auth(login.body.data.accessToken))
+        .send({ organizationId: owner.organizationId })
+        .expect(200)
+    ).body.data.accessToken as string;
+    const members = await request(t.http)
+      .get('/api/v1/organizations/current/members')
+      .set(auth(owner.token))
+      .expect(200);
+    const idOf = (email: string) =>
+      (members.body.data as { id: string; user: { email: string } }[]).find(
+        (m) => m.user.email === email,
+      )!.id;
+
+    const results = await Promise.all([
+      request(t.http)
+        .patch(`/api/v1/organizations/current/members/${idOf(second.email)}`)
+        .set(auth(owner.token))
+        .send({ role: 'ADMIN' }),
+      request(t.http)
+        .patch(`/api/v1/organizations/current/members/${idOf(owner.email)}`)
+        .set(auth(secondToken))
+        .send({ role: 'ADMIN' }),
+    ]);
+
+    // The loser is refused either as the last owner (400) or, if it was already demoted
+    // when its request came in, for lacking the role (403).
+    const statuses = results.map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+    expect([400, 403]).toContain(statuses.find((s) => s !== 200));
+    const after = await request(t.http)
+      .get('/api/v1/organizations/current/members')
+      .set(auth(results[0].status === 200 ? owner.token : secondToken))
+      .expect(200);
+    const owners = (after.body.data as { role: string }[]).filter((m) => m.role === 'OWNER');
+    expect(owners).toHaveLength(1);
+  });
+
+  it("does not show other tenants' queues on a shared worker", async () => {
+    const prisma = t.app.get(PrismaService);
+    const worker = await prisma.worker.create({
+      data: {
+        id: randomUUID(),
+        name: 'shared',
+        hostname: 'box',
+        pid: 1,
+        version: 'test',
+        status: 'ONLINE',
+        queueIds: [alice.queueId, bob.queueId],
+        concurrency: 4,
+      },
+    });
+    try {
+      const list = await request(t.http).get('/api/v1/workers').set(auth(bob.token)).expect(200);
+      const listed = (list.body.data as { id: string; queueIds: string[] }[]).find(
+        (w) => w.id === worker.id,
+      );
+      expect(listed?.queueIds).toEqual([bob.queueId]);
+      const one = await request(t.http)
+        .get(`/api/v1/workers/${worker.id}`)
+        .set(auth(bob.token))
+        .expect(200);
+      expect(one.body.data.queueIds).toEqual([bob.queueId]);
+    } finally {
+      await prisma.worker.delete({ where: { id: worker.id } });
+    }
   });
 
   it('will not switch into an organization the user does not belong to', async () => {
