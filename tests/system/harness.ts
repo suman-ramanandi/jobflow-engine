@@ -3,7 +3,14 @@ import { JobFlowWorker, loadWorkerConfig, type HandlerMap } from '@jobflow/worke
 import pino from 'pino';
 import { createApp } from '../../apps/api/src/bootstrap';
 
-export { auth, createTenant, eventually, register, type Tenant } from '../../apps/api/test/helpers';
+export {
+  auth,
+  createTenant,
+  eventually,
+  joinAs,
+  register,
+  type Tenant,
+} from '../../apps/api/test/helpers';
 
 export interface RunningApi {
   app: INestApplication;

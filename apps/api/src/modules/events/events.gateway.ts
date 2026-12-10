@@ -8,6 +8,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import {
+  ACCESS_REVOKED_CHANNEL,
   createRedis,
   EVENTS_CHANNEL,
   isEventType,
@@ -52,8 +53,10 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
 
   async onModuleInit(): Promise<void> {
     this.subscriber = createRedis(this.env.REDIS_URL, { name: 'jobflow-api-events' });
-    this.subscriber.on('message', (_channel, message) => this.dispatch(message));
-    await this.subscriber.subscribe(EVENTS_CHANNEL);
+    this.subscriber.on('message', (channel, message) =>
+      channel === ACCESS_REVOKED_CHANNEL ? this.revoke(message) : this.dispatch(message),
+    );
+    await this.subscriber.subscribe(EVENTS_CHANNEL, ACCESS_REVOKED_CHANNEL);
   }
 
   onApplicationShutdown(): void {
@@ -96,6 +99,25 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
     const filter = parseFilter(body);
     (socket.data as SocketState).filter = filter;
     return { ok: true, filter };
+  }
+
+  /** A removed member's open sockets would otherwise keep streaming until their token expires. */
+  private revoke(message: string): void {
+    let target: { userId?: string; organizationId?: string };
+    try {
+      target = JSON.parse(message) as typeof target;
+    } catch {
+      return;
+    }
+    const room = this.server.sockets.adapter.rooms.get(`org:${target.organizationId}`);
+    for (const id of room ?? []) {
+      const socket = this.server.sockets.sockets.get(id);
+      const state = socket?.data as SocketState | undefined;
+      if (socket && state?.principal?.userId === target.userId) {
+        socket.emit('access_revoked');
+        socket.disconnect(true);
+      }
+    }
   }
 
   private dispatch(message: string): void {

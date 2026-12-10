@@ -6,6 +6,7 @@ import {
   BullQueueRegistry,
   createRedis,
   ScheduleSync,
+  submitJob,
 } from '@jobflow/shared';
 import { Prisma, type PrismaClient } from '@jobflow/db';
 import type { JobFlowWorker } from '@jobflow/worker';
@@ -363,6 +364,27 @@ describe('failure handling', () => {
       await expect(current).resolves.toEqual({ ok: true });
       const row = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
       expect(row.status).toBe('COMPLETED');
+    });
+
+    it('records the waiting event even when a worker claims the job before enqueue returns', async () => {
+      const queue = await prisma.queue.findUniqueOrThrow({ where: { id: tenant.queueId } });
+      // A worker so fast that it claims the job while BullMQ's add is still returning.
+      const racingRegistry = {
+        enqueue: async (job: { id: string }) => {
+          await prisma.job.update({ where: { id: job.id }, data: { status: 'ACTIVE' } });
+        },
+      } as unknown as BullQueueRegistry;
+
+      const { job } = await submitJob(prisma, racingRegistry, {
+        queue,
+        name: 'slow',
+        payload: {},
+      });
+      const events = await prisma.jobEvent.findMany({
+        where: { jobId: job.id },
+        orderBy: { id: 'asc' },
+      });
+      expect(events.map((e) => e.type)).toEqual(['job.created', 'job.waiting']);
     });
 
     it('keeps a successful result when Postgres is briefly down at completion', async () => {

@@ -110,6 +110,7 @@ export async function submitJob(
         queueId: job.queueId,
         data: eventData(job),
       });
+      await recordWaiting(tx, job);
       return { job, created: true };
     });
   } catch (err) {
@@ -136,22 +137,21 @@ export async function enqueueJob(
   } catch {
     return job;
   }
+  return prisma.job.update({ where: { id: job.id }, data: { enqueuedAt: new Date() } });
+}
 
-  return prisma.$transaction(async (tx) => {
-    const updated = await tx.job.update({
-      where: { id: job.id },
-      data: { enqueuedAt: new Date() },
-    });
-    if (updated.status === 'WAITING') {
-      await recordEvent(tx, {
-        type: 'job.waiting',
-        organizationId: updated.organizationId,
-        jobId: updated.id,
-        queueId: updated.queueId,
-        data: eventData(updated),
-      });
-    }
-    return updated;
+/**
+ * Written in the transaction that makes the job WAITING. Recording it after the enqueue
+ * instead raced the worker: a fast claim made the job ACTIVE first and the event was lost.
+ */
+export async function recordWaiting(tx: Prisma.TransactionClient, job: Job): Promise<void> {
+  if (job.status !== 'WAITING') return;
+  await recordEvent(tx, {
+    type: 'job.waiting',
+    organizationId: job.organizationId,
+    jobId: job.id,
+    queueId: job.queueId,
+    data: eventData(job),
   });
 }
 

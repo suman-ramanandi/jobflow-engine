@@ -89,3 +89,5 @@ export function isEventType(value: string): value is EventType {
 
 export const EVENTS_CHANNEL = 'jobflow:events';
 export const CANCEL_CHANNEL = 'jobflow:cancel';
+/** `{ userId, organizationId }`: that user's live connections to the org must close. */
+export const ACCESS_REVOKED_CHANNEL = 'jobflow:access-revoked';
