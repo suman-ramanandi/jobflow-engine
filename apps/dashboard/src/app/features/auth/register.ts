@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { errorMessage } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { AuthLayout } from './auth-layout';
@@ -56,7 +56,7 @@ import { AuthLayout } from './auth-layout';
           <input id="org" class="input" name="org" [(ngModel)]="organizationName" maxlength="100" />
         </div>
         @if (error()) {
-          <p class="text-sm text-red-600 dark:text-red-400">{{ error() }}</p>
+          <p class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error() }}</p>
         }
         <button class="btn-primary w-full" type="submit" [disabled]="busy() || form.invalid">
           {{ busy() ? 'Creating…' : 'Create account' }}
@@ -64,7 +64,12 @@ import { AuthLayout } from './auth-layout';
       </form>
       <p class="muted mt-6 text-center text-sm">
         Already have an account?
-        <a routerLink="/login" class="font-medium text-indigo-600 dark:text-indigo-400">Sign in</a>
+        <a
+          routerLink="/login"
+          queryParamsHandling="preserve"
+          class="font-medium text-indigo-600 dark:text-indigo-400"
+          >Sign in</a
+        >
       </p>
     </app-auth-layout>
   `,
@@ -72,8 +77,10 @@ import { AuthLayout } from './auth-layout';
 export class Register {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected name = '';
-  protected email = '';
+  // Prefilled when coming from an invitation, which only works for that address.
+  protected email = this.route.snapshot.queryParamMap.get('email') ?? '';
   protected password = '';
   protected organizationName = '';
   protected readonly busy = signal(false);
@@ -89,7 +96,9 @@ export class Register {
         password: this.password,
         organizationName: this.organizationName || undefined,
       });
-      await this.router.navigateByUrl('/applications');
+      await this.router.navigateByUrl(
+        this.route.snapshot.queryParamMap.get('next') ?? '/applications',
+      );
     } catch (err) {
       this.error.set(errorMessage(err));
     } finally {

@@ -4,6 +4,7 @@ packages:
   - examples
   - scripts/benchmark
   - tests
+  - e2e
 
 onlyBuiltDependencies:
   - '@prisma/client'

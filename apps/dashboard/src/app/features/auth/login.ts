@@ -36,7 +36,7 @@ import { AuthLayout } from './auth-layout';
           />
         </div>
         @if (error()) {
-          <p class="text-sm text-red-600 dark:text-red-400">{{ error() }}</p>
+          <p class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error() }}</p>
         }
         <button class="btn-primary w-full" type="submit" [disabled]="busy() || form.invalid">
           {{ busy() ? 'Signing in…' : 'Sign in' }}
@@ -44,7 +44,10 @@ import { AuthLayout } from './auth-layout';
       </form>
       <p class="muted mt-6 text-center text-sm">
         New here?
-        <a routerLink="/register" class="font-medium text-indigo-600 dark:text-indigo-400"
+        <a
+          routerLink="/register"
+          queryParamsHandling="preserve"
+          class="font-medium text-indigo-600 dark:text-indigo-400"
           >Create an account</a
         >
       </p>

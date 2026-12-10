@@ -89,6 +89,7 @@ reusing the key with a different body returns 409.
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Auth          | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/switch-organization`, `GET /auth/me`                                                                                   |
 | Organizations | `GET/POST /organizations`, `GET/PATCH /organizations/current`, `GET/POST /organizations/current/members`, `PATCH/DELETE /organizations/current/members/:id`, `GET /organizations/current/audit-logs` |
+| Invitations   | `GET/POST /organizations/current/invitations`, `DELETE /organizations/current/invitations/:id` (admin); `GET /invitations/:token` (public preview), `POST /invitations/:token/accept`                |
 | Applications  | `GET/POST /applications`, `GET/PATCH/DELETE /applications/:id`                                                                                                                                       |
 | API keys      | `GET/POST /applications/:id/api-keys`, `POST .../:keyId/rotate`, `DELETE .../:keyId`                                                                                                                 |
 | Queues        | `GET/POST /queues`, `GET/PATCH/DELETE /queues/:id`, `POST /queues/:id/pause`, `POST /queues/:id/resume`                                                                                              |
@@ -99,6 +100,19 @@ reusing the key with a different body returns 409.
 | Events        | `GET /events` (job event history)                                                                                                                                                                    |
 | Metrics       | `GET /metrics?range=1h\|24h\|7d` (dashboard JSON), `GET /metrics/prometheus`                                                                                                                         |
 | Health        | `GET /health` (process up), `GET /ready` (Postgres and Redis reachable)                                                                                                                              |
+
+### Invitations
+
+An admin invites an email address with a role (only owners can invite owners). The API
+creates a 256-bit random token, stores its SHA-256, and emails a link to
+`PUBLIC_URL/invite/<token>` when `SMTP_URL` is set. The response also carries the link and
+`emailSent`, so an admin can pass it on when mail isn't configured or fails.
+
+The link is single use and expires after `INVITATION_TTL_HOURS` (default 168). Inviting
+the same address again revokes the pending one. Accepting requires being signed in as
+the invited address: a forwarded link is refused with 403. Unknown, used, revoked and
+expired tokens all return the same 404. Two concurrent accepts of one token produce one
+membership; the other gets 410.
 
 `GET /queues/:id` includes live counts by status, recent failure rate, oldest waiting
 job, workers online and a health verdict (`healthy`, `degraded`, `failed`) with the

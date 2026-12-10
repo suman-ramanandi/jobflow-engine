@@ -12,6 +12,12 @@ const { values: args } = parseArgs({
     concurrency: { type: 'string', default: '50' },
     application: { type: 'string', default: process.env.JOBFLOW_APPLICATION_ID },
     'timeout-s': { type: 'string', default: '600' },
+    // Prometheus endpoints to sample CPU and memory from, e.g.
+    // api=http://localhost:3000/api/v1/metrics/prometheus,worker=http://localhost:9464/metrics
+    metrics: { type: 'string', default: '' },
+    // Pause the queue while submitting, then let the workers drain the whole backlog:
+    // measures the worker side on its own.
+    backlog: { type: 'boolean', default: false },
     out: { type: 'string', default: join(__dirname, '..', 'results') },
   },
 });
@@ -37,7 +43,11 @@ async function main() {
   });
   console.log(`queue ${queue.name} (${queue.id}), concurrency ${concurrency}`);
   await waitForWorkers(client, queue.id);
+  const sampler = startSampler(client, queue.id, parseTargets(args.metrics!));
 
+  // Pausing is a dashboard-user action; API keys can't do it.
+  const admin = args.backlog ? userClient() : undefined;
+  if (admin) await admin.queues.pause(queue.id);
   console.log(`submitting ${total} jobs from ${producers} producers, ${workMs} ms of work each`);
   const submitLatencies: number[] = [];
   let next = 0;
@@ -57,19 +67,36 @@ async function main() {
     }),
   );
   const submitSeconds = (Date.now() - submitStart) / 1000;
+  const drainStart = Date.now();
+  if (admin) await admin.queues.resume(queue.id);
   console.log(`submitted in ${submitSeconds.toFixed(1)} s, waiting for workers to finish`);
 
   await waitForDrain(client, queue.id, Number(args['timeout-s']) * 1000);
+  const samples = await sampler.stop();
 
   const jobs: Job[] = [];
   for await (const job of client.jobs.iterate({ queueId: queue.id, limit: 200 })) jobs.push(job);
-  const report = summarize(jobs, submitLatencies, submitSeconds);
+  const report = {
+    ...summarize(jobs, submitLatencies, submitSeconds, args.backlog ? drainStart : undefined),
+    ...samples,
+  };
   print(report);
 
   await mkdir(args.out!, { recursive: true });
   const file = join(args.out!, `${runId}.json`);
   await writeFile(file, JSON.stringify({ runId, queueId: queue.id, ...report }, null, 2));
   console.log(`\nraw numbers written to ${file}`);
+}
+
+function userClient(): JobFlowClient {
+  const token = process.env.JOBFLOW_ACCESS_TOKEN;
+  if (!token) {
+    throw new Error(
+      '--backlog needs JOBFLOW_ACCESS_TOKEN: an access token for a developer or admin ' +
+        '(see the README for how to get one)',
+    );
+  }
+  return new JobFlowClient({ apiKey: token });
 }
 
 async function waitForWorkers(client: JobFlowClient, queueId: string) {
@@ -103,11 +130,17 @@ async function waitForDrain(client: JobFlowClient, queueId: string, timeoutMs: n
   throw new Error(`Timed out waiting for ${total} jobs to finish`);
 }
 
-function summarize(jobs: Job[], submitLatencies: number[], submitSeconds: number) {
+function summarize(
+  jobs: Job[],
+  submitLatencies: number[],
+  submitSeconds: number,
+  drainStart?: number,
+) {
   const finished = jobs.filter((j) => j.completedAt || j.failedAt);
   const completed = jobs.filter((j) => j.status === 'COMPLETED');
   const failed = jobs.filter((j) => j.status === 'FAILED');
-  const created = Math.min(...jobs.map((j) => Date.parse(j.createdAt)));
+  // With --backlog, time starts when the queue is resumed, not at the first submit.
+  const created = drainStart ?? Math.min(...jobs.map((j) => Date.parse(j.createdAt)));
   const lastDone = Math.max(...finished.map((j) => Date.parse((j.completedAt ?? j.failedAt)!)));
   const windowMs = lastDone - created;
 
@@ -121,7 +154,7 @@ function summarize(jobs: Job[], submitLatencies: number[], submitSeconds: number
   const busyMs = execution.reduce((a, b) => a + b, 0);
 
   return {
-    config: { jobs: total, producers, workMs, failRate, concurrency },
+    config: { jobs: total, producers, workMs, failRate, concurrency, backlog: !!drainStart },
     jobsSeen: jobs.length,
     completed: completed.length,
     failed: failed.length,
@@ -154,7 +187,95 @@ function stats(values: number[]) {
   };
 }
 
-function print(r: ReturnType<typeof summarize>) {
+interface Target {
+  name: string;
+  url: string;
+}
+
+function parseTargets(spec: string): Target[] {
+  return spec
+    .split(',')
+    .filter(Boolean)
+    .map((pair) => {
+      const at = pair.indexOf('=');
+      const name = pair.slice(0, at);
+      const url = pair.slice(at + 1);
+      if (at < 1 || !url) throw new Error(`--metrics expects name=url pairs, got "${pair}"`);
+      return { name, url };
+    });
+}
+
+/**
+ * Once a second: the queue's backlog (waiting + delayed jobs), and CPU time and resident
+ * memory of each service from its Prometheus endpoint (prom-client default metrics).
+ */
+function startSampler(client: JobFlowClient, queueId: string, targets: Target[]) {
+  const backlog: number[] = [];
+  const cpu = new Map<string, { first: number; last: number }>();
+  const rss = new Map<string, number>();
+  const startedAt = Date.now();
+  let running = true;
+
+  const sampleQueue = async () => {
+    const queue = (await client.queues.get(queueId)) as {
+      stats?: { counts?: Record<string, number> };
+    };
+    const c = queue.stats?.counts ?? {};
+    backlog.push((c.WAITING ?? 0) + (c.DELAYED ?? 0) + (c.RETRYING ?? 0));
+  };
+  const sampleTarget = async ({ name, url }: Target) => {
+    const text = await (await fetch(url)).text();
+    const value = (metric: string) => {
+      const line = text
+        .split('\n')
+        .find((l) => new RegExp(`^\\w*${metric}(\\{[^}]*\\})? `).test(l));
+      return line ? Number(line.split(' ').pop()) : undefined;
+    };
+    const seconds = value('process_cpu_seconds_total');
+    if (seconds !== undefined) {
+      const seen = cpu.get(name);
+      cpu.set(name, { first: seen?.first ?? seconds, last: seconds });
+    }
+    const bytes = value('process_resident_memory_bytes');
+    if (bytes !== undefined) rss.set(name, Math.max(rss.get(name) ?? 0, bytes));
+  };
+
+  const loop = (async () => {
+    while (running) {
+      await Promise.all([sampleQueue(), ...targets.map(sampleTarget)]).catch(() => undefined);
+      await sleep(1000);
+    }
+  })();
+
+  return {
+    async stop() {
+      running = false;
+      await loop;
+      const elapsed = (Date.now() - startedAt) / 1000;
+      return {
+        backlog: { peak: Math.max(0, ...backlog), samples: backlog },
+        resources: Object.fromEntries(
+          targets.map(({ name }) => {
+            const c = cpu.get(name);
+            return [
+              name,
+              {
+                // Average cores busy over the run; 1.0 = one core fully used.
+                cpuCores: c ? round((c.last - c.first) / elapsed) : null,
+                peakRssMb: rss.has(name) ? round(rss.get(name)! / 1024 / 1024) : null,
+              },
+            ];
+          }),
+        ),
+      };
+    },
+  };
+}
+
+type Report = ReturnType<typeof summarize> &
+  Awaited<ReturnType<ReturnType<typeof startSampler>['stop']>>;
+
+function print(r: Report) {
   console.log('\nresults');
   console.log(
     `  finished          ${r.completed} completed, ${r.failed} failed (${r.failurePercent.toFixed(2)}%)`,
@@ -164,6 +285,12 @@ function print(r: ReturnType<typeof summarize>) {
     `  throughput        ${r.throughputPerSecond.toFixed(1)} jobs/s over ${r.wallClockSeconds.toFixed(1)} s`,
   );
   console.log(`  slot utilization  ${r.slotUtilizationPercent.toFixed(1)}%`);
+  console.log(`  peak backlog      ${r.backlog.peak} jobs waiting`);
+  for (const [name, use] of Object.entries(r.resources)) {
+    console.log(
+      `  ${name.padEnd(17)} ${use.cpuCores ?? '?'} cores avg, ${use.peakRssMb ?? '?'} MB peak RSS`,
+    );
+  }
   console.log('  latency (ms)        avg      p50      p95      p99      max');
   for (const [name, s] of Object.entries(r.latencyMs)) {
     if (!s) continue;

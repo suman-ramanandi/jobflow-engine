@@ -14,6 +14,11 @@ export const routes: Routes = [
     loadComponent: () => import('./features/auth/register').then((m) => m.Register),
   },
   {
+    // Open to everyone: the page itself handles signed-in and signed-out visitors.
+    path: 'invite/:token',
+    loadComponent: () => import('./features/auth/invite').then((m) => m.Invite),
+  },
+  {
     path: '',
     component: Shell,
     canActivate: [authGuard],

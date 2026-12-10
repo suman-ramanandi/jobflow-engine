@@ -29,3 +29,4 @@ export function withApplicationName(url: string, name: string): string {
     parsed.searchParams.set('application_name', name);
   return parsed.toString();
 }
+export * from './tenant';

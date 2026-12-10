@@ -13,6 +13,10 @@ x-server: &server
     DATABASE_URL: postgresql://${POSTGRES_USER:-jobflow}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-jobflow}?schema=public
     REDIS_URL: redis://redis:6379
     LOG_LEVEL: ${LOG_LEVEL:-info}
+    # Tracing is off while this is empty. With the `tracing` profile: http://otel-collector:4318
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1}
+    JOBFLOW_VERSION: ${JOBFLOW_VERSION:-local}
 
 services:
   postgres:
@@ -69,6 +73,10 @@ services:
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       JOBFLOW_MAX_PAYLOAD_BYTES: ${JOBFLOW_MAX_PAYLOAD_BYTES:-262144}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
+      PUBLIC_URL: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      # Mailpit catches these locally; point it at a real SMTP server in production.
+      SMTP_URL: ${COMPOSE_SMTP_URL:-smtp://mailpit:1025}
+      MAIL_FROM: ${MAIL_FROM:-JobFlow <no-reply@jobflow.local>}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -98,7 +106,7 @@ services:
       WORKER_QUEUES: ${WORKER_QUEUES:-}
       WORKER_SHUTDOWN_TIMEOUT_MS: ${WORKER_SHUTDOWN_TIMEOUT_MS:-30000}
       JOBFLOW_HANDLER_MODULES: ${JOBFLOW_HANDLER_MODULES:-/app/examples/dist/handlers/index.js}
-      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      SMTP_URL: ${COMPOSE_SMTP_URL:-smtp://mailpit:1025}
       JOBFLOW_URL: http://api:3000
       JOBFLOW_API_KEY: ${JOBFLOW_API_KEY:-}
     depends_on:
@@ -166,6 +174,24 @@ services:
       - prometheus-data:/prometheus
     ports:
       - '127.0.0.1:9090:9090'
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: ['tracing']
+    restart: unless-stopped
+    command: ['--config=/etc/otelcol/collector.yaml']
+    volumes:
+      - ./infrastructure/otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+    depends_on:
+      - jaeger
+
+  # Trace UI on http://localhost:16686
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ['tracing']
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:16686:16686'
 
 volumes:
   postgres-data:

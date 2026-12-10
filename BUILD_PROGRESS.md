@@ -59,10 +59,18 @@ Tracks the initial build against the project spec. Updated at the end of each ph
 - README, architecture with diagrams, ADRs, API notes, VPS deployment guide,
   development guide, contributing and security policy
 
-## Not done yet
+## Hardening (second audit, see docs/FINAL_AUDIT.md)
 
-- OpenTelemetry tracing
-- Email invitations for members
-- Postgres row-level security as a second isolation layer
-- Playwright end-to-end tests in CI (the dashboard was smoke tested with Playwright by
-  hand during the build)
+- Organization invitations: hashed single-use tokens, expiry, revocation, email via
+  SMTP, invite page in the dashboard
+- OpenTelemetry tracing in the API, worker and scheduler; trace context carried in the
+  job data so a job's worker spans join the request that submitted it; Collector and
+  Jaeger behind the `tracing` Compose profile
+- Postgres row-level security on tenant tables, applied to every signed-in API request
+  through a transaction-local role switch (ADR 0010)
+- Playwright browser tests for the main dashboard flows, run in CI against the Compose
+  stack
+- Benchmark now samples backlog and per-service CPU/memory and can measure a backlog
+  drain; a recorded run on a 4-vCPU VM is in docs/benchmarks
+- Portfolio docs: system design, interview guide (moved to docs/), README screenshots
+  taken from a running stack, failure-recovery and deployment sections
