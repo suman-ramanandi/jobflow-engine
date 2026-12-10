@@ -11,6 +11,7 @@ import {
   UpdateOrganizationDto,
 } from './organizations.dto';
 import { AuditLogService } from './audit-log.service';
+import { InvitationsService } from './invitations.service';
 import { OrganizationsService } from './organizations.service';
 
 @ApiTags('organizations')
@@ -20,6 +21,7 @@ export class OrganizationsController {
   constructor(
     private readonly organizations: OrganizationsService,
     private readonly auditLog: AuditLogService,
+    private readonly invites: InvitationsService,
   ) {}
 
   @Get()
@@ -71,6 +73,25 @@ export class OrganizationsController {
     @Param('memberId', UuidParam) memberId: string,
   ) {
     return this.organizations.removeMember(requireUser(principal), memberId);
+  }
+
+  @Get('current/invitations')
+  @MinRole('ADMIN')
+  invitations(@CurrentPrincipal() principal: Principal) {
+    return this.invites.list(principal.organizationId);
+  }
+
+  @Post('current/invitations')
+  @MinRole('ADMIN')
+  invite(@CurrentPrincipal() principal: Principal, @Body() dto: AddMemberDto) {
+    return this.invites.create(requireUser(principal), dto.email, dto.role);
+  }
+
+  @Delete('current/invitations/:id')
+  @MinRole('ADMIN')
+  @HttpCode(204)
+  revokeInvitation(@CurrentPrincipal() principal: Principal, @Param('id', UuidParam) id: string) {
+    return this.invites.revoke(requireUser(principal), id);
   }
 
   @Get('current/audit-logs')

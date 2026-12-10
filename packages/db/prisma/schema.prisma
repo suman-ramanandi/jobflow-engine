@@ -62,9 +62,10 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  memberships   OrganizationMember[]
-  refreshTokens RefreshToken[]
-  apiKeys       ApiKey[]
+  memberships     OrganizationMember[]
+  refreshTokens   RefreshToken[]
+  apiKeys         ApiKey[]
+  invitationsSent Invitation[]         @relation("InvitedBy")
 }
 
 model Organization {
@@ -82,6 +83,7 @@ model Organization {
   apiKeys      ApiKey[]
   auditLogs    AuditLog[]
   workers      Worker[]
+  invitations  Invitation[]
 }
 
 model OrganizationMember {
@@ -374,4 +376,25 @@ model IdempotencyRecord {
 
   @@unique([applicationId, key])
   @@index([expiresAt])
+}
+
+/// Single-use invitation to join an organization. Only a hash of the token is stored.
+model Invitation {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  email          String
+  role           MemberRole
+  tokenHash      String     @unique
+  invitedById    String     @db.Uuid
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  acceptedById   String?    @db.Uuid
+  revokedAt      DateTime?
+  createdAt      DateTime   @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, email])
 }

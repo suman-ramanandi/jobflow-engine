@@ -165,7 +165,8 @@ export class Maintenance {
       );
     }
 
-    const [events, outbox, idempotency, tokens, workers, audit] = await Promise.all([
+    const monthAgo = new Date(now - 30 * DAY_MS);
+    const [events, outbox, idempotency, tokens, workers, audit, invitations] = await Promise.all([
       this.prisma.jobEvent.deleteMany({
         where: { createdAt: { lt: new Date(now - this.config.EVENT_RETENTION_DAYS * DAY_MS) } },
       }),
@@ -187,6 +188,16 @@ export class Maintenance {
       this.prisma.auditLog.deleteMany({
         where: { createdAt: { lt: new Date(now - this.config.AUDIT_RETENTION_DAYS * DAY_MS) } },
       }),
+      // The audit log keeps the history; the rows themselves are only needed while usable.
+      this.prisma.invitation.deleteMany({
+        where: {
+          OR: [
+            { expiresAt: { lt: monthAgo } },
+            { acceptedAt: { lt: monthAgo } },
+            { revokedAt: { lt: monthAgo } },
+          ],
+        },
+      }),
     ]);
     Object.assign(removed, {
       events: events.count,
@@ -195,6 +206,7 @@ export class Maintenance {
       refreshTokens: tokens.count,
       workers: workers.count,
       auditLogs: audit.count,
+      invitations: invitations.count,
     });
     this.log.info({ removed }, 'Retention pass finished');
     return removed;

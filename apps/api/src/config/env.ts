@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+// Empty strings from a copied .env mean "not set".
+const optionalUrl = z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional());
 const duration = z.string().regex(/^\d+[smhd]$/, 'expected a duration like 15m or 1h');
 
 const schema = z.object({
@@ -33,6 +35,14 @@ const schema = z.object({
     .regex(/^(true|false|\d*)$/, 'expected true, false or a number of proxy hops')
     .default('')
     .transform((v) => (v === 'true' ? 1 : Number(v === 'false' ? 0 : v))),
+  // Where the dashboard is reachable; invitation links point here. Defaults to the
+  // first CORS origin.
+  PUBLIC_URL: optionalUrl,
+  // Invitations are emailed when set (smtp://user:pass@host:port); otherwise the admin
+  // gets the link to pass on themselves.
+  SMTP_URL: optionalUrl,
+  MAIL_FROM: z.string().default('JobFlow <no-reply@jobflow.local>'),
+  INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
 });
 
 export type Env = z.infer<typeof schema>;
