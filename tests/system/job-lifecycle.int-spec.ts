@@ -232,6 +232,34 @@ describe('job lifecycle through the SDK, API and a worker', () => {
     expect(conflict).toMatchObject({ status: 409, code: 'idempotency_conflict' });
   });
 
+  it('frees an idempotency key once its job is deleted', async () => {
+    const first = await client.jobs.create({
+      queue: 'default',
+      name: 'echo',
+      payload: { n: 'once' },
+      idempotencyKey: 'deleted-job',
+    });
+    await client.jobs.waitFor(first.id, { timeoutMs: 10_000, intervalMs: 100 });
+    await client.jobs.remove(first.id);
+
+    const second = await client.jobs.create({
+      queue: 'default',
+      name: 'echo',
+      payload: { n: 'once' },
+      idempotencyKey: 'deleted-job',
+    });
+    expect(second.id).not.toBe(first.id);
+  });
+
+  it('validates the Idempotency-Key header like the body field', async () => {
+    await request(api.http)
+      .post('/api/v1/jobs')
+      .set(auth(tenant.apiKey))
+      .set('Idempotency-Key', 'k'.repeat(3000))
+      .send({ queue: 'default', name: 'echo', payload: {} })
+      .expect(400);
+  });
+
   it('rejects oversized payloads', async () => {
     const big = 'x'.repeat(5000);
     const err = await client.jobs

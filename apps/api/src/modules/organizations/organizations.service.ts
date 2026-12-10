@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { MemberRole } from '@jobflow/db';
+import type { MemberRole, Prisma } from '@jobflow/db';
 import { AuditService } from '../../common/audit/audit.service';
 import { hasRole, type UserPrincipal } from '../../common/auth/principal';
 import { PrismaService } from '../../infra/prisma.service';
@@ -105,30 +105,35 @@ export class OrganizationsService {
     const member = await this.findMember(principal.organizationId, memberId);
     this.assertCanManage(principal, member.role);
     this.assertCanGrant(principal, role);
-    if (member.role === 'OWNER' && role !== 'OWNER')
-      await this.assertNotLastOwner(principal.organizationId);
 
-    const updated = await this.prisma.organizationMember.update({
-      where: { id: member.id },
-      data: { role },
-      select: memberSelect,
+    return this.prisma.$transaction(async (tx) => {
+      if (member.role === 'OWNER' && role !== 'OWNER')
+        await this.assertNotLastOwner(tx, principal.organizationId);
+      const updated = await tx.organizationMember.update({
+        where: { id: member.id },
+        data: { role },
+        select: memberSelect,
+      });
+      await this.audit.record(
+        principal,
+        {
+          action: 'member.role_changed',
+          resourceType: 'member',
+          resourceId: member.id,
+          metadata: { from: member.role, to: role },
+        },
+        tx,
+      );
+      return updated;
     });
-    await this.audit.record(principal, {
-      action: 'member.role_changed',
-      resourceType: 'member',
-      resourceId: member.id,
-      metadata: { from: member.role, to: role },
-    });
-    return updated;
   }
 
   async removeMember(principal: UserPrincipal, memberId: string): Promise<void> {
     const member = await this.findMember(principal.organizationId, memberId);
     const isSelf = member.userId === principal.userId;
     if (!isSelf) this.assertCanManage(principal, member.role);
-    if (member.role === 'OWNER') await this.assertNotLastOwner(principal.organizationId);
-
     await this.prisma.$transaction(async (tx) => {
+      if (member.role === 'OWNER') await this.assertNotLastOwner(tx, principal.organizationId);
       await tx.organizationMember.delete({ where: { id: member.id } });
       // Their sessions for this org must not outlive the membership.
       await tx.refreshToken.updateMany({
@@ -170,8 +175,16 @@ export class OrganizationsService {
       throw new ForbiddenException('Requires the admin role or higher');
   }
 
-  private async assertNotLastOwner(organizationId: string): Promise<void> {
-    const owners = await this.prisma.organizationMember.count({
+  /**
+   * Locks the organization row first so two owners demoting each other at the same
+   * time can't both see "another owner is left".
+   */
+  private async assertNotLastOwner(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+  ): Promise<void> {
+    await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE id = ${organizationId}::uuid FOR UPDATE`;
+    const owners = await tx.organizationMember.count({
       where: { organizationId, role: 'OWNER' },
     });
     if (owners <= 1) throw new BadRequestException('An organization needs at least one owner');

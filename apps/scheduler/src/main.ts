@@ -12,7 +12,8 @@ import {
 import { createServer } from 'node:http';
 import pino from 'pino';
 import { loadSchedulerConfig } from './config';
-import { Maintenance, MAINTENANCE_TASKS, type MaintenanceTask } from './maintenance';
+import { BrokerRepair } from './broker-repair';
+import { Maintenance, upsertMaintenanceSchedulers, type MaintenanceTask } from './maintenance';
 import { ScheduleRunner } from './schedule-runner';
 
 async function main(): Promise<void> {
@@ -25,18 +26,21 @@ async function main(): Promise<void> {
   const registry = new BullQueueRegistry(redis);
   const scheduleSync = new ScheduleSync(redis);
   const runner = new ScheduleRunner(prisma, registry, log);
-  const maintenance = new Maintenance(prisma, registry, scheduleSync, config, log);
-
-  // Every instance upserts the same scheduler ids, so running several is safe:
-  // BullMQ keeps one scheduler per id and hands each tick to exactly one worker.
   const maintenanceQueue = new Queue(MAINTENANCE_QUEUE, { connection: redis, prefix: BULL_PREFIX });
-  for (const [task, every] of Object.entries(MAINTENANCE_TASKS)) {
-    await maintenanceQueue.upsertJobScheduler(
-      task,
-      { every },
-      { name: task, opts: { removeOnComplete: 50, removeOnFail: 50 } },
-    );
-  }
+  const brokerRepair = new BrokerRepair(
+    prisma,
+    registry,
+    redis,
+    {
+      restoreSchedulers: async () => {
+        await upsertMaintenanceSchedulers(maintenanceQueue);
+        await maintenance.syncSchedules();
+      },
+    },
+    log,
+  );
+  const maintenance = new Maintenance(prisma, registry, scheduleSync, config, log, brokerRepair);
+  await upsertMaintenanceSchedulers(maintenanceQueue);
 
   const tickWorker = new Worker<ScheduleTick>(SCHEDULES_QUEUE, (job) => runner.fire(job), {
     connection: redis,
@@ -60,6 +64,11 @@ async function main(): Promise<void> {
   }
 
   await maintenance.syncSchedules();
+  await brokerRepair.check();
+  // Not a BullMQ job scheduler on purpose: it has to keep running after Redis lost those.
+  const repairTimer = setInterval(() => {
+    brokerRepair.check().catch((err) => log.warn({ err }, 'Broker check failed'));
+  }, config.BROKER_CHECK_INTERVAL_MS);
   log.info('Scheduler running');
 
   const server = createServer((req, res) => {
@@ -76,6 +85,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     log.info({ signal }, 'Shutting down scheduler');
     server.close();
+    clearInterval(repairTimer);
     await Promise.all([tickWorker.close(), maintenanceWorker.close()]);
     await Promise.all([maintenanceQueue.close(), scheduleSync.close(), registry.close()]);
     redis.disconnect();

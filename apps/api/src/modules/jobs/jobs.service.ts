@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@jobflow/db';
 import { BullQueueRegistry, submitJob } from '@jobflow/shared';
 import { tenantScope, type Principal } from '../../common/auth/principal';
@@ -46,6 +46,10 @@ export class JobsService {
   ) {}
 
   async submit(principal: Principal, dto: CreateJobDto, headerKey?: string) {
+    // The body field is checked by its DTO; the header has to meet the same rules.
+    if (headerKey !== undefined && (headerKey.length === 0 || headerKey.length > 255)) {
+      throw new BadRequestException('Idempotency-Key must be 1 to 255 characters');
+    }
     const queue = await this.queues.resolve(principal, dto);
     return submitJob(this.prisma, this.registry, {
       queue,

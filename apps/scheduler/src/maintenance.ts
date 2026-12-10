@@ -5,7 +5,9 @@ import {
   type BullQueueRegistry,
   type ScheduleSync,
 } from '@jobflow/shared';
+import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
+import type { BrokerRepair } from './broker-repair';
 import type { SchedulerConfig } from './config';
 
 const DAY_MS = 86_400_000;
@@ -15,10 +17,25 @@ export const MAINTENANCE_TASKS = {
   'sweep-workers': 15_000,
   'reconcile-enqueue': 30_000,
   'sync-schedules': 60_000,
+  'sweep-abandoned': 60_000,
   retention: 3_600_000,
 } as const;
 
 export type MaintenanceTask = keyof typeof MAINTENANCE_TASKS;
+
+/**
+ * Every scheduler instance upserts the same scheduler ids, so running several is safe:
+ * BullMQ keeps one scheduler per id and hands each tick to exactly one worker.
+ */
+export async function upsertMaintenanceSchedulers(queue: Queue): Promise<void> {
+  for (const [task, every] of Object.entries(MAINTENANCE_TASKS)) {
+    await queue.upsertJobScheduler(
+      task,
+      { every },
+      { name: task, opts: { removeOnComplete: 50, removeOnFail: 50 } },
+    );
+  }
+}
 
 export class Maintenance {
   constructor(
@@ -27,6 +44,7 @@ export class Maintenance {
     private readonly scheduleSync: ScheduleSync,
     private readonly config: SchedulerConfig,
     private readonly log: Logger,
+    private readonly brokerRepair?: BrokerRepair,
   ) {}
 
   run(task: MaintenanceTask): Promise<unknown> {
@@ -37,6 +55,8 @@ export class Maintenance {
         return this.reconcileEnqueue();
       case 'sync-schedules':
         return this.syncSchedules();
+      case 'sweep-abandoned':
+        return this.brokerRepair?.sweepAbandoned() ?? Promise.resolve(0);
       case 'retention':
         return this.applyRetention();
     }

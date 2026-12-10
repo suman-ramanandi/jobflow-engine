@@ -5,6 +5,7 @@ const schema = z.object({
   REDIS_URL: z.string().url(),
   SCHEDULER_HTTP_PORT: z.coerce.number().int().min(0).default(9465),
   WORKER_OFFLINE_AFTER_MS: z.coerce.number().int().min(5_000).default(30_000),
+  BROKER_CHECK_INTERVAL_MS: z.coerce.number().int().min(1_000).default(15_000),
   EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).default(30),
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(1).default(365),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),

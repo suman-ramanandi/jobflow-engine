@@ -113,7 +113,7 @@ export class QueuesService {
       );
       return queue;
     });
-    await this.applyBrokerLimits(queue);
+    await this.registry.applyQueueState(queue);
     return queue;
   }
 
@@ -135,7 +135,7 @@ export class QueuesService {
       );
       return queue;
     });
-    await this.applyBrokerLimits(queue);
+    await this.registry.applyQueueState(queue);
     return queue;
   }
 
@@ -210,18 +210,6 @@ export class QueuesService {
     const queue = await this.prisma.queue.findFirst({ where: { ...tenantScope(principal), id } });
     if (!queue) throw new NotFoundException('Queue not found');
     return queue;
-  }
-
-  /** Concurrency and rate limits live in Redis so they apply across all workers. */
-  private async applyBrokerLimits(queue: Queue): Promise<void> {
-    const bull = this.registry.get(queue.id);
-    await bull.setGlobalConcurrency(queue.concurrency);
-    if (queue.rateLimitMax && queue.rateLimitDurationMs) {
-      await bull.setGlobalRateLimit(queue.rateLimitMax, queue.rateLimitDurationMs);
-    } else {
-      await bull.removeGlobalRateLimit();
-    }
-    if (queue.isPaused) await bull.pause();
   }
 }
 

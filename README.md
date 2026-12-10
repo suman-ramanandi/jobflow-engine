@@ -224,6 +224,9 @@ docs/           architecture, ADRs, API notes, deployment
 - [Deploying on an Ubuntu VPS](docs/deployment/ubuntu-vps.md)
 - [Development](docs/development/README.md)
 - [Benchmark](scripts/benchmark/README.md)
+- [Engineering audit](docs/audit/ENGINEERING_AUDIT.md), with
+  [security](docs/audit/SECURITY_AUDIT.md) and [scalability](docs/audit/SCALABILITY_AUDIT.md)
+  follow-ups and an [interview guide](docs/audit/INTERVIEW_GUIDE.md)
 - [Build progress](BUILD_PROGRESS.md)
 
 ## Known limitations

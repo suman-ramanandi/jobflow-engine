@@ -11,7 +11,7 @@ import type { Request } from 'express';
 import { PrismaService } from '../../infra/prisma.service';
 import { looksLikeApiKey, parseApiKey, secretMatches } from './api-key-crypto';
 import { ALLOW_API_KEY, IS_PUBLIC, MIN_ROLE } from './decorators';
-import { hasRole, type ApiKeyPrincipal, type Principal } from './principal';
+import { hasRole, type ApiKeyPrincipal, type Principal, type UserPrincipal } from './principal';
 import { TokenService } from './token.service';
 
 const LAST_USED_RESOLUTION_MS = 60_000;
@@ -40,11 +40,15 @@ export class AuthGuard implements CanActivate {
       }
       principal = await this.authenticateApiKey(token);
     } else {
+      let claims: UserPrincipal;
       try {
-        principal = this.tokens.verifyAccessToken(token);
+        claims = this.tokens.verifyAccessToken(token);
       } catch {
         throw new UnauthorizedException('Invalid or expired access token');
       }
+      const member = await currentMembership(this.prisma, claims);
+      if (!member) throw new UnauthorizedException('No longer a member of this organization');
+      principal = member;
     }
 
     const minRole = this.reflector.getAllAndOverride<MemberRole>(MIN_ROLE, targets);
@@ -84,6 +88,23 @@ export class AuthGuard implements CanActivate {
       role: 'DEVELOPER',
     };
   }
+}
+
+/**
+ * Access tokens live for 15 minutes, but a demotion or removal has to apply now,
+ * so the role in the token is only a hint and the membership row decides.
+ */
+export async function currentMembership(
+  prisma: PrismaService,
+  claims: UserPrincipal,
+): Promise<UserPrincipal | null> {
+  const member = await prisma.organizationMember.findUnique({
+    where: {
+      organizationId_userId: { organizationId: claims.organizationId, userId: claims.userId },
+    },
+    select: { role: true },
+  });
+  return member ? { ...claims, role: member.role } : null;
 }
 
 function bearerToken(req: Request): string | null {

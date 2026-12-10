@@ -17,6 +17,8 @@ const CLAIMABLE: JobStatus[] = ['WAITING', 'DELAYED', 'RETRYING', 'STALLED', 'AC
 const MAX_STACK = 8_000;
 const MAX_RESULT_BYTES = 64 * 1024;
 const DB_UNAVAILABLE_DELAY_MS = 5_000;
+/** How long to keep retrying the write of a finished job's outcome while Postgres is down. */
+const DEFAULT_OUTCOME_RETRY_MS = 120_000;
 
 /** Carries the delay we computed (with jitter) through to BullMQ's backoff strategy. */
 export class RetryableJobError extends Error {
@@ -36,6 +38,7 @@ export interface ProcessorDeps {
   log: Logger;
   metrics: WorkerMetrics;
   random?: () => number;
+  outcomeRetryMs?: number;
 }
 
 interface Claimed {
@@ -58,12 +61,17 @@ export class JobProcessor {
     queueName: string,
   ): Promise<unknown> {
     const jobId = bullJob.id as string;
-    const attempt = bullJob.attemptsMade + 1;
+    const offset = bullJob.data.attemptOffset ?? 0;
+    const attempt = bullJob.attemptsMade + 1 + offset;
     const log = this.deps.log.child({ jobId, queue: queueName, attempt });
 
     let claimed: Claimed | null;
     try {
-      claimed = await this.claim(jobId, attempt, bullJob.attemptsStarted || attempt);
+      claimed = await this.claim(
+        jobId,
+        attempt,
+        bullJob.attemptsStarted ? bullJob.attemptsStarted + offset : attempt,
+      );
     } catch (err) {
       if (!isDatabaseUnavailable(err)) throw err;
       // Without Postgres we can't record anything. Put the job back without spending an attempt.
@@ -84,9 +92,10 @@ export class JobProcessor {
     this.deps.metrics.active.inc();
     const started = performance.now();
 
+    let result: unknown;
     try {
       if (!handler) throw new UnknownJobError(job.name, queueName);
-      const result = await runWithTimeout(
+      result = await runWithTimeout(
         handler,
         {
           id: job.id,
@@ -102,12 +111,6 @@ export class JobProcessor {
         controller,
         job.timeoutMs,
       );
-      const durationMs = Math.round(performance.now() - started);
-      await this.withDbRetry(() => this.complete(claimed, result, durationMs), log);
-      this.observe(queueName, 'completed', durationMs);
-      this.processed++;
-      log.info({ durationMs }, 'Job completed');
-      return { ok: true };
     } catch (err) {
       const durationMs = Math.round(performance.now() - started);
       if (controller.signal.reason instanceof JobCancelledError) {
@@ -121,9 +124,41 @@ export class JobProcessor {
       if (err instanceof DelayedError) throw err;
       throw await this.fail(claimed, err, durationMs, queueName, log);
     } finally {
-      this.running.delete(jobId);
-      this.deps.metrics.active.dec();
+      this.release(jobId);
     }
+
+    // The handler succeeded. Recording that is kept apart from the handler's own errors:
+    // a database outage here must not be booked as a failed attempt of the job.
+    const durationMs = Math.round(performance.now() - started);
+    let recorded: boolean;
+    try {
+      recorded = await this.withDbRetry(
+        () => this.complete(claimed, result, durationMs),
+        log,
+        this.outcomeRetryMs,
+      );
+    } catch (err) {
+      // BullMQ will run the job again (at-least-once), and the scheduler's broker repair
+      // fixes the row if this was the last attempt.
+      log.error({ err }, 'Job succeeded but the result could not be recorded');
+      throw new Error('Job succeeded but its result could not be recorded in Postgres');
+    }
+    if (!recorded) {
+      log.warn('Another worker owns this job now; discarding this late result');
+      return { superseded: true };
+    }
+    this.observe(queueName, 'completed', durationMs);
+    this.processed++;
+    log.info({ durationMs }, 'Job completed');
+    return { ok: true };
+  }
+
+  private get outcomeRetryMs(): number {
+    return this.deps.outcomeRetryMs ?? DEFAULT_OUTCOME_RETRY_MS;
+  }
+
+  private release(jobId: string): void {
+    if (this.running.delete(jobId)) this.deps.metrics.active.dec();
   }
 
   cancel(jobId: string): boolean {
@@ -245,19 +280,25 @@ export class JobProcessor {
     });
   }
 
-  private async complete(
-    { job, executionId }: Claimed,
-    result: unknown,
-    durationMs: number,
-  ): Promise<void> {
+  /**
+   * Only the claim that is still current may record an outcome. If this worker froze,
+   * lost its lock and another worker took the job over, the row's workerId/startedAt
+   * no longer match and this late result is dropped instead of overwriting the newer run.
+   */
+  private ownsClaim({ job }: Claimed): Prisma.JobWhereInput {
+    return { id: job.id, status: 'ACTIVE', workerId: this.deps.workerId, startedAt: job.startedAt };
+  }
+
+  private async complete(claimed: Claimed, result: unknown, durationMs: number): Promise<boolean> {
+    const { job, executionId } = claimed;
     const now = new Date();
-    await this.deps.prisma.$transaction(async (tx) => {
-      await tx.jobExecution.update({
-        where: { id: executionId },
+    return this.deps.prisma.$transaction(async (tx) => {
+      await tx.jobExecution.updateMany({
+        where: { id: executionId, status: 'RUNNING' },
         data: { status: 'SUCCEEDED', finishedAt: now, durationMs },
       });
       const { count } = await tx.job.updateMany({
-        where: { id: job.id, status: 'ACTIVE' },
+        where: this.ownsClaim(claimed),
         data: {
           status: 'COMPLETED',
           completedAt: now,
@@ -267,7 +308,7 @@ export class JobProcessor {
           errorStack: null,
         },
       });
-      if (count === 0) return;
+      if (count === 0) return false;
       await recordEvent(tx, {
         type: 'job.completed',
         organizationId: job.organizationId,
@@ -280,12 +321,13 @@ export class JobProcessor {
           workerId: this.deps.workerId,
         },
       });
+      return true;
     });
   }
 
   private async markCancelled({ executionId }: Claimed, durationMs: number): Promise<void> {
-    await this.deps.prisma.jobExecution.update({
-      where: { id: executionId },
+    await this.deps.prisma.jobExecution.updateMany({
+      where: { id: executionId, status: 'RUNNING' },
       data: { status: 'CANCELLED', finishedAt: new Date(), durationMs },
     });
   }
@@ -319,8 +361,8 @@ export class JobProcessor {
         () =>
           this.deps.prisma.$transaction(async (tx) => {
             const now = new Date();
-            await tx.jobExecution.update({
-              where: { id: claimed.executionId },
+            await tx.jobExecution.updateMany({
+              where: { id: claimed.executionId, status: 'RUNNING' },
               data: {
                 status: timedOut ? 'TIMED_OUT' : 'FAILED',
                 finishedAt: now,
@@ -330,7 +372,7 @@ export class JobProcessor {
               },
             });
             const { count } = await tx.job.updateMany({
-              where: { id: job.id, status: 'ACTIVE' },
+              where: this.ownsClaim(claimed),
               data: final
                 ? {
                     status: 'FAILED',
@@ -343,7 +385,10 @@ export class JobProcessor {
                   }
                 : { status: 'RETRYING', errorMessage: message.slice(0, 2000), errorStack: stack },
             });
-            if (count === 0) return;
+            if (count === 0) {
+              log.warn("Another worker owns this job now; discarding this attempt's failure");
+              return;
+            }
 
             const base = {
               ...eventData(job),
@@ -381,6 +426,7 @@ export class JobProcessor {
             }
           }),
         log,
+        this.outcomeRetryMs,
       );
     } catch (dbErr) {
       // BullMQ still has the authoritative retry state; the next claim repairs Postgres.
@@ -408,13 +454,14 @@ export class JobProcessor {
    * The handler already ran, so losing its outcome to a brief database blip would
    * mean running it again. Retry the write a few times before giving up.
    */
-  private async withDbRetry<T>(fn: () => Promise<T>, log: Logger): Promise<T> {
+  private async withDbRetry<T>(fn: () => Promise<T>, log: Logger, budgetMs = 15_000): Promise<T> {
+    const deadline = Date.now() + budgetMs;
     let delay = 250;
     for (let attempt = 1; ; attempt++) {
       try {
         return await fn();
       } catch (err) {
-        if (!isDatabaseUnavailable(err) || attempt >= 6) throw err;
+        if (!isDatabaseUnavailable(err) || Date.now() + delay > deadline) throw err;
         log.warn({ err, attempt }, 'Database write failed; retrying');
         await sleep(delay);
         delay = Math.min(delay * 2, 8_000);

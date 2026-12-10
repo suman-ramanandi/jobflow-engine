@@ -1,6 +1,6 @@
 import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { WorkerStatus, type Prisma } from '@jobflow/db';
+import { WorkerStatus, type Prisma, type Worker } from '@jobflow/db';
 import { IsEnum, IsOptional } from 'class-validator';
 import { CurrentPrincipal } from '../../common/auth/decorators';
 import type { Principal } from '../../common/auth/principal';
@@ -32,8 +32,9 @@ export class WorkersController {
       orderBy: [{ status: 'asc' }, { lastHeartbeatAt: 'desc' }],
       take: 500,
     });
+    const own = await this.ownQueueIds(principal, workers);
     return workers.map((w) => ({
-      ...w,
+      ...this.redact(w, own),
       utilization: w.concurrency ? w.activeJobs / w.concurrency : 0,
     }));
   }
@@ -66,10 +67,25 @@ export class WorkersController {
     ]);
 
     return {
-      ...worker,
+      ...this.redact(worker, await this.ownQueueIds(principal, [worker])),
       utilization: worker.concurrency ? worker.activeJobs / worker.concurrency : 0,
       currentJobs,
       recentExecutions,
     };
+  }
+
+  /** A shared worker's queue list names other tenants' queues; keep only the caller's. */
+  private redact(worker: Worker, own: Set<string>): Worker {
+    if (worker.organizationId) return worker;
+    return { ...worker, queueIds: worker.queueIds.filter((id) => own.has(id)) };
+  }
+
+  private async ownQueueIds(principal: Principal, workers: Worker[]): Promise<Set<string>> {
+    if (workers.every((w) => w.organizationId)) return new Set();
+    const queues = await this.prisma.queue.findMany({
+      where: { organizationId: principal.organizationId },
+      select: { id: true },
+    });
+    return new Set(queues.map((q) => q.id));
   }
 }
