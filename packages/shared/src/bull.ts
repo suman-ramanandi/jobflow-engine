@@ -1,5 +1,5 @@
 import { Queue, type ConnectionOptions, type JobsOptions } from 'bullmq';
-import type { Job as JobRecord } from '@jobflow/db';
+import type { Job as JobRecord, Queue as QueueRecord } from '@jobflow/db';
 import { LIMITS } from './queue-config';
 
 export const BULL_PREFIX = 'jobflow';
@@ -11,6 +11,8 @@ export const BACKOFF_STRATEGY = 'jobflow';
 export interface BullJobData {
   organizationId: string;
   queueId: string;
+  /** Attempts already used before this BullMQ job existed (re-enqueued after Redis lost it). */
+  attemptOffset?: number;
 }
 
 export function bullQueueName(queueId: string): string {
@@ -26,12 +28,23 @@ export function toBullPriority(priority: number): number {
   return LIMITS.maxPriority + 1 - priority;
 }
 
+/**
+ * Attempts a job has already used. Non-zero only when a job is put back into Redis
+ * mid-life (see the broker repair task): a RETRYING job has finished `attempts`
+ * tries, an interrupted ACTIVE/STALLED one gets its current try again.
+ */
+export function attemptsUsed(job: JobRecord): number {
+  if (job.status === 'RETRYING') return job.attempts;
+  if (job.status === 'ACTIVE' || job.status === 'STALLED') return Math.max(0, job.attempts - 1);
+  return 0;
+}
+
 export function bullJobOptions(job: JobRecord): JobsOptions {
   return {
     jobId: job.id,
     priority: toBullPriority(job.priority),
     delay: job.scheduledFor ? Math.max(0, job.scheduledFor.getTime() - Date.now()) : 0,
-    attempts: job.maxAttempts,
+    attempts: Math.max(1, job.maxAttempts - attemptsUsed(job)),
     backoff: { type: BACKOFF_STRATEGY },
     // Postgres is the system of record, so Redis only needs finished jobs briefly.
     removeOnComplete: { age: 3600, count: 1000 },
@@ -60,9 +73,25 @@ export class BullQueueRegistry {
   async enqueue(job: JobRecord): Promise<void> {
     await this.get(job.queueId).add(
       job.name,
-      { organizationId: job.organizationId, queueId: job.queueId },
+      {
+        organizationId: job.organizationId,
+        queueId: job.queueId,
+        ...(attemptsUsed(job) > 0 && { attemptOffset: attemptsUsed(job) }),
+      },
       bullJobOptions(job),
     );
+  }
+
+  /** Concurrency, rate limit and pause live in Redis so they apply across all workers. */
+  async applyQueueState(queue: QueueRecord): Promise<void> {
+    const bull = this.get(queue.id);
+    await bull.setGlobalConcurrency(queue.concurrency);
+    if (queue.rateLimitMax && queue.rateLimitDurationMs) {
+      await bull.setGlobalRateLimit(queue.rateLimitMax, queue.rateLimitDurationMs);
+    } else {
+      await bull.removeGlobalRateLimit();
+    }
+    if (queue.isPaused) await bull.pause();
   }
 
   async drop(queueId: string): Promise<void> {

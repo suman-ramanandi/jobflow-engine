@@ -1,11 +1,22 @@
 import { createPrismaClient } from '@jobflow/db';
 import { JobFlowClient } from '@jobflow/sdk';
-import { BullQueueRegistry, createRedis } from '@jobflow/shared';
+import {
+  BULL_PREFIX,
+  bullQueueName,
+  BullQueueRegistry,
+  createRedis,
+  ScheduleSync,
+} from '@jobflow/shared';
+import { Prisma, type PrismaClient } from '@jobflow/db';
 import type { JobFlowWorker } from '@jobflow/worker';
-import type { Job as BullJob } from 'bullmq';
+import { Worker as BullWorker, type Job as BullJob } from 'bullmq';
 import { fork } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import pino from 'pino';
+import { WorkerMetrics } from '../../apps/worker/src/metrics';
+import { JobProcessor } from '../../apps/worker/src/processor';
+import { BrokerRepair } from '../../apps/scheduler/src/broker-repair';
 import { Maintenance } from '../../apps/scheduler/src/maintenance';
 import { ScheduleRunner } from '../../apps/scheduler/src/schedule-runner';
 import {
@@ -254,5 +265,289 @@ describe('failure handling', () => {
       (j) => j.status === 'COMPLETED',
     );
     expect(done.result).toBe('late but fine');
+  });
+
+  describe('a worker that lost its claim', () => {
+    let tenant: Tenant;
+    beforeAll(async () => {
+      ({ tenant } = await freshTenant());
+    });
+
+    function processorFor(handler: () => Promise<unknown>, db: PrismaClient = prisma) {
+      return new JobProcessor({
+        prisma: db,
+        handlers: { slow: handler },
+        workerId: randomUUID(),
+        log: silent,
+        metrics: new WorkerMetrics(),
+      });
+    }
+
+    async function waitingJob() {
+      return prisma.job.create({
+        data: {
+          organizationId: tenant.organizationId,
+          applicationId: tenant.applicationId,
+          queueId: tenant.queueId,
+          name: 'slow',
+          payload: {},
+          status: 'WAITING',
+          maxAttempts: 3,
+          timeoutMs: 30_000,
+          backoff: { type: 'fixed', delayMs: 0, maxDelayMs: 0, jitter: 0, customDelaysMs: [] },
+        },
+      });
+    }
+
+    // Same shape BullMQ hands the processor after a stalled job is picked up again.
+    const delivery = (id: string) =>
+      ({ id, data: {}, attemptsMade: 0, attemptsStarted: 1 }) as unknown as BullJob;
+
+    it('does not overwrite the result of the worker that took the job over', async () => {
+      const job = await waitingJob();
+      let finishFrozen!: (v: string) => void;
+      const frozen = processorFor(() => new Promise((r) => (finishFrozen = r)));
+      const takeover = processorFor(async () => 'fresh');
+
+      const late = frozen.process(delivery(job.id), undefined, 'default');
+      await eventually(
+        () => prisma.job.findUniqueOrThrow({ where: { id: job.id } }),
+        (j) => j.status === 'ACTIVE',
+      );
+      // The frozen worker's lock expired and BullMQ handed the job to someone else.
+      await expect(takeover.process(delivery(job.id), undefined, 'default')).resolves.toEqual({
+        ok: true,
+      });
+      finishFrozen('stale');
+      await expect(late).resolves.toEqual({ superseded: true });
+
+      const row = await prisma.job.findUniqueOrThrow({
+        where: { id: job.id },
+        include: { executions: { orderBy: { startedAt: 'asc' } } },
+      });
+      expect(row.status).toBe('COMPLETED');
+      expect(row.result).toBe('fresh');
+      expect(row.executions.map((e) => e.status)).toEqual(['STALLED', 'SUCCEEDED']);
+      expect(await prisma.jobEvent.count({ where: { jobId: job.id, type: 'job.completed' } })).toBe(
+        1,
+      );
+    });
+
+    it('does not mark a job for retry while the new owner is still running it', async () => {
+      const job = await waitingJob();
+      let failFrozen!: (e: Error) => void;
+      let finishTakeover!: (v: string) => void;
+      const frozen = processorFor(() => new Promise((_, reject) => (failFrozen = reject)));
+      const takeover = processorFor(() => new Promise((r) => (finishTakeover = r)));
+      const isActive = () =>
+        eventually(
+          () => prisma.job.findUniqueOrThrow({ where: { id: job.id } }),
+          (j) => j.status === 'ACTIVE',
+        );
+
+      const late = frozen.process(delivery(job.id), undefined, 'default');
+      const first = await isActive();
+      const current = takeover.process(delivery(job.id), undefined, 'default');
+      await eventually(
+        () => prisma.job.findUniqueOrThrow({ where: { id: job.id } }),
+        (j) => j.workerId !== first.workerId,
+      );
+
+      failFrozen(new Error('connection reset'));
+      await expect(late).rejects.toThrow('connection reset');
+      const during = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+      expect(during.status).toBe('ACTIVE');
+      expect(during.errorMessage).toBeNull();
+
+      finishTakeover('fresh');
+      await expect(current).resolves.toEqual({ ok: true });
+      const row = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+      expect(row.status).toBe('COMPLETED');
+    });
+
+    it('keeps a successful result when Postgres is briefly down at completion', async () => {
+      const job = await waitingJob();
+      let outageWrites = 0;
+      // Every transaction fails while the "outage" lasts; the claim happens before it starts.
+      const flaky = new Proxy(prisma, {
+        get(target, prop, receiver) {
+          if (prop !== '$transaction') return Reflect.get(target, prop, receiver);
+          return (...args: Parameters<PrismaClient['$transaction']>) => {
+            if (outageWrites > 0) {
+              outageWrites--;
+              return Promise.reject(
+                new Prisma.PrismaClientKnownRequestError("Can't reach database server", {
+                  code: 'P1001',
+                  clientVersion: Prisma.prismaVersion.client,
+                }),
+              );
+            }
+            return target.$transaction(...args);
+          };
+        },
+      });
+      let runs = 0;
+      const processor = processorFor(async () => {
+        runs++;
+        outageWrites = 6;
+        return 'done';
+      }, flaky);
+
+      await expect(processor.process(delivery(job.id), undefined, 'default')).resolves.toEqual({
+        ok: true,
+      });
+      const row = await prisma.job.findUniqueOrThrow({
+        where: { id: job.id },
+        include: { executions: true },
+      });
+      expect(runs).toBe(1);
+      expect(row.status).toBe('COMPLETED');
+      expect(row.result).toBe('done');
+      expect(row.executions.map((e) => e.status)).toEqual(['SUCCEEDED']);
+    }, 30_000);
+  });
+
+  it('refuses to retry a job until its worker has let go of it', async () => {
+    const { tenant, client } = await freshTenant();
+    const job = await client.jobs.create({ queue: 'default', name: 'slow', payload: {} });
+    const connection = createRedis(process.env.REDIS_URL!, { blocking: true });
+    const broker = new BullWorker(bullQueueName(tenant.queueId), null, {
+      connection,
+      prefix: BULL_PREFIX,
+    });
+    // A worker is still inside the handler when someone cancels and immediately retries.
+    const taken = await broker.getNextJob('stopping-worker');
+    expect(taken?.id).toBe(job.id);
+    await client.jobs.cancel(job.id);
+
+    await expect(client.jobs.retry(job.id)).rejects.toMatchObject({ status: 409 });
+
+    await taken!.moveToCompleted({ cancelled: true }, 'stopping-worker', false);
+    await broker.close();
+    connection.disconnect();
+    const retried = await client.jobs.retry(job.id);
+    expect(retried.status).toBe('WAITING');
+    expect(await registry.get(tenant.queueId).getJobState(job.id)).toBe('prioritized');
+  });
+
+  describe('when Redis loses its data', () => {
+    const scheduleSync = new ScheduleSync(redis);
+    const maintenance = new Maintenance(prisma, registry, scheduleSync, {} as never, silent);
+    const repair = new BrokerRepair(
+      prisma,
+      registry,
+      redis,
+      { restoreSchedulers: () => maintenance.syncSchedules().then(() => undefined) },
+      silent,
+    );
+
+    let tenant: Tenant;
+    let client: JobFlowClient;
+    beforeAll(async () => {
+      ({ tenant, client } = await freshTenant({ concurrency: 7 }));
+    });
+    afterAll(() => scheduleSync.close());
+
+    async function rowJob(data: Partial<Prisma.JobUncheckedCreateInput> = {}) {
+      return prisma.job.create({
+        data: {
+          organizationId: tenant.organizationId,
+          applicationId: tenant.applicationId,
+          queueId: tenant.queueId,
+          name: 'echo',
+          payload: {},
+          status: 'WAITING',
+          maxAttempts: 1,
+          timeoutMs: 1_000,
+          backoff: { type: 'fixed', delayMs: 0, maxDelayMs: 0, jitter: 0, customDelaysMs: [] },
+          ...data,
+        },
+      });
+    }
+
+    it('rebuilds queued jobs, queue limits and schedules after a FLUSHDB', async () => {
+      await repair.check();
+      const job = await client.jobs.create({ queue: 'default', name: 'echo', payload: {} });
+      const schedule = await prisma.schedule.create({
+        data: {
+          organizationId: tenant.organizationId,
+          applicationId: tenant.applicationId,
+          queueId: tenant.queueId,
+          name: 'nightly',
+          jobName: 'echo',
+          payload: {},
+          cronExpression: '0 3 * * *',
+        },
+      });
+      await scheduleSync.apply(schedule);
+      const bull = registry.get(tenant.queueId);
+      expect(await bull.getJobState(job.id)).toBe('prioritized');
+
+      await redis.flushdb();
+      expect(await bull.getJobState(job.id)).toBe('unknown');
+
+      expect(await repair.check()).toBe(true);
+      expect(await repair.check()).toBe(false);
+      expect(await bull.getGlobalConcurrency()).toBe(7);
+      const schedulers = await scheduleSync.queue.getJobSchedulers(0, -1);
+      expect(schedulers.map((s) => s.key)).toContain(schedule.id);
+
+      workers.push(
+        await startWorker({ echo: async () => 'ok' }, { WORKER_QUEUES: tenant.queueId }),
+      );
+      const done = await client.jobs.waitFor(job.id, { timeoutMs: 20_000, intervalMs: 200 });
+      expect(done.status).toBe('COMPLETED');
+      expect(done.attempts).toBe(1);
+    });
+
+    it('re-runs a job whose worker died and whose BullMQ entry is gone', async () => {
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      const job = await rowJob({
+        status: 'ACTIVE',
+        attempts: 1,
+        maxAttempts: 2,
+        startedAt: hourAgo,
+        enqueuedAt: hourAgo,
+      });
+      workers.push(
+        await startWorker({ echo: async () => 'again' }, { WORKER_QUEUES: tenant.queueId }),
+      );
+
+      expect(await repair.sweepAbandoned()).toBeGreaterThanOrEqual(1);
+      const done = await eventually(
+        () => prisma.job.findUniqueOrThrow({ where: { id: job.id } }),
+        (j) => j.status === 'COMPLETED',
+      );
+      // The interrupted attempt is retried, not counted twice.
+      expect(done.attempts).toBe(1);
+    });
+
+    it('dead-letters a job that BullMQ finished but Postgres never heard about', async () => {
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      const job = await rowJob({
+        status: 'ACTIVE',
+        attempts: 1,
+        startedAt: hourAgo,
+        enqueuedAt: hourAgo,
+      });
+      await registry.enqueue(job);
+      // Take the job and fail it the way a worker does when it can't record the outcome.
+      const connection = createRedis(process.env.REDIS_URL!, { blocking: true });
+      const broker = new BullWorker(bullQueueName(tenant.queueId), null, {
+        connection,
+        prefix: BULL_PREFIX,
+      });
+      const taken = await broker.getNextJob('test-token');
+      expect(taken?.id).toBe(job.id);
+      await taken!.moveToFailed(new Error('result could not be recorded'), 'test-token');
+      expect(await registry.get(tenant.queueId).getJobState(job.id)).toBe('failed');
+      await broker.close();
+      connection.disconnect();
+
+      expect(await repair.sweepAbandoned()).toBeGreaterThanOrEqual(1);
+      const row = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+      expect(row.status).toBe('FAILED');
+      expect(row.deadLetterReason).toBe('outcome_not_recorded');
+    });
   });
 });
