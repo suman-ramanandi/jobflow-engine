@@ -36,7 +36,7 @@ import { AuthLayout } from './auth-layout';
           />
         </div>
         @if (error()) {
-          <p class="text-sm text-red-600 dark:text-red-400">{{ error() }}</p>
+          <p class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error() }}</p>
         }
         <button class="btn-primary w-full" type="submit" [disabled]="busy() || form.invalid">
           {{ busy() ? 'Signing in…' : 'Sign in' }}

@@ -68,8 +68,9 @@ Tracks the initial build against the project spec. Updated at the end of each ph
   Jaeger behind the `tracing` Compose profile
 - Postgres row-level security on tenant tables, applied to every signed-in API request
   through a transaction-local role switch (ADR 0010)
+- Playwright browser tests for the main dashboard flows, run in CI against the Compose
+  stack
 
 ## Not done yet
 
-- Playwright end-to-end tests in CI (the dashboard was smoke tested with Playwright by
-  hand during the build)
+- A recorded benchmark run with the hardware it ran on

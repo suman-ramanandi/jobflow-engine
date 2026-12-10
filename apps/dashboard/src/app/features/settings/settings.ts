@@ -216,6 +216,7 @@ const RANK: Record<Role, number> = { VIEWER: 0, DEVELOPER: 1, ADMIN: 2, OWNER: 3
                   <td>
                     <select
                       class="input w-36 py-1"
+                      [attr.aria-label]="'Role for ' + m.user.email"
                       [ngModel]="m.role"
                       (ngModelChange)="changeRole(m, $event)"
                       [disabled]="!canManage(m)"

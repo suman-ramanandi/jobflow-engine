@@ -65,7 +65,7 @@ jobs:
       - run: pnpm test:integration
 
   docker:
-    name: Docker images
+    name: Docker images and browser tests
     runs-on: ubuntu-latest
     # Job level so the logs step on failure can read the compose file too.
     env:
@@ -118,6 +118,23 @@ jobs:
           done
           echo "Jaeger services: $services"
           exit 1
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @jobflow/e2e...
+      - run: pnpm --filter @jobflow/e2e exec playwright install --with-deps chromium
+      - name: Browser tests against the stack
+        run: pnpm --filter @jobflow/e2e e2e
+        env:
+          E2E_BASE_URL: http://localhost:8080
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
       - name: Logs on failure
         if: failure()
         run: docker compose --profile tracing logs --no-color --tail 200

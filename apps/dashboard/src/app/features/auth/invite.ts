@@ -53,7 +53,7 @@ interface InvitationPreview {
           </div>
         }
       } @else if (error()) {
-        <p class="text-sm text-red-600 dark:text-red-400">{{ error() }}</p>
+        <p class="text-sm text-red-600 dark:text-red-400" role="alert">{{ error() }}</p>
         <a class="btn-secondary mt-6 w-full" routerLink="/">Go to JobFlow</a>
       } @else {
         <p class="muted text-sm">Checking your invitation…</p>

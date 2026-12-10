@@ -53,10 +53,28 @@ during a deploy.
 | `pnpm --filter @jobflow/api test:integration`          | Postgres, Redis             | API over HTTP with Supertest            |
 | `pnpm --filter @jobflow/system-tests test:integration` | Postgres, Redis, built apps | real API + workers, failure simulations |
 | `pnpm test:integration`                                | the above                   | both, one after the other               |
+| `pnpm --filter @jobflow/e2e e2e`                       | a running stack, Chromium   | dashboard in a real browser             |
 
 Integration tests create and truncate `jobflow_test` (set `TEST_DATABASE_URL` to use
 another database whose name ends in `_test`) and use Redis db 1. The system tests
 spawn worker processes from `apps/worker/dist`, so build first.
+
+### Browser tests
+
+`e2e/` holds Playwright tests that drive the dashboard against a running stack: sign-up
+and sign-in, applications, queues and API keys, a job from submission to completion, a
+failing job through the dead letter queue and back, the workers page, and inviting,
+re-roling and removing a member. They don't start anything themselves:
+
+```sh
+docker compose up -d --build
+pnpm --filter @jobflow/e2e exec playwright install chromium   # once
+pnpm --filter @jobflow/e2e e2e                                # E2E_BASE_URL defaults to http://localhost:8080
+```
+
+Each spec file signs up its own organization, so they can run against a stack that
+already has data. They run one at a time because sign-ups share the auth rate limit
+(10 a minute per IP). CI runs them against the Compose stack it has just built.
 
 ## Style
 
