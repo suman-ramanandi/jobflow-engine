@@ -15,9 +15,11 @@ import {
   type Redis,
 } from '@jobflow/shared';
 import type { Server, Socket } from 'socket.io';
+import { currentMembership } from '../../common/auth/auth.guard';
 import { TokenService } from '../../common/auth/token.service';
 import type { UserPrincipal } from '../../common/auth/principal';
 import { ENV, type Env } from '../../config/env';
+import { PrismaService } from '../../infra/prisma.service';
 
 interface EventFilter {
   types?: string[];
@@ -44,6 +46,7 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
 
   constructor(
     private readonly tokens: TokenService,
+    private readonly prisma: PrismaService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -57,12 +60,14 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
     this.subscriber?.disconnect();
   }
 
-  handleConnection(socket: Socket): void {
+  async handleConnection(socket: Socket): Promise<void> {
     const token = (socket.handshake.auth as { token?: unknown })?.token;
     let principal: UserPrincipal;
     try {
       if (typeof token !== 'string') throw new Error('missing token');
-      principal = this.tokens.verifyAccessToken(token);
+      const member = await currentMembership(this.prisma, this.tokens.verifyAccessToken(token));
+      if (!member) throw new Error('not a member');
+      principal = member;
     } catch {
       socket.emit('error', { code: 'unauthorized', message: 'Invalid or missing access token' });
       socket.disconnect(true);
