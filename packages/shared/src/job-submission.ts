@@ -167,12 +167,15 @@ async function findIdempotentJob(
   if (!record) return null;
 
   if (record.expiresAt <= new Date()) {
-    await db.idempotencyRecord.delete({ where: { id: record.id } });
+    await db.idempotencyRecord.deleteMany({ where: { id: record.id } });
     return null;
   }
   if (record.requestHash !== requestHash) throw new IdempotencyConflictError(key);
 
-  return db.job.findUnique({ where: { id: record.jobId } });
+  const job = await db.job.findUnique({ where: { id: record.jobId } });
+  // The job was deleted since; the key is free again rather than stuck on a missing job.
+  if (!job) await db.idempotencyRecord.deleteMany({ where: { id: record.id } });
+  return job;
 }
 
 function isUniqueViolation(err: unknown): boolean {

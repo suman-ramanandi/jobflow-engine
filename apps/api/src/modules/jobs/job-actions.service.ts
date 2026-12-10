@@ -158,6 +158,11 @@ export class JobActionsService {
   }
 
   private async resetAndEnqueue(principal: Principal, job: Job, action: string): Promise<Job> {
+    // The old BullMQ job has to go before its id can be reused: BullMQ silently ignores an
+    // add whose id already exists. A job cancelled mid-run stays locked until its worker stops.
+    if (!(await this.removeFromBroker(job))) {
+      throw new ConflictException('The job is still stopping on its worker; retry in a moment');
+    }
     const reset = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.job.updateMany({
         where: { id: job.id, status: { in: RETRYABLE } },
@@ -182,8 +187,6 @@ export class JobActionsService {
       return tx.job.findUniqueOrThrow({ where: { id: job.id } });
     });
 
-    // The old BullMQ job may still sit in the failed set; it has to go before the id can be reused.
-    await this.removeFromBroker(job);
     return enqueueJob(this.prisma, this.registry, reset);
   }
 
