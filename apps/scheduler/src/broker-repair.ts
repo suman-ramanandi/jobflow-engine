@@ -3,6 +3,7 @@ import {
   BULL_PREFIX,
   enqueueJob,
   eventData,
+  inSpan,
   recordEvent,
   type BullQueueRegistry,
   type Redis,
@@ -54,7 +55,7 @@ export class BrokerRepair {
     if (!locked) return false;
     try {
       this.log.warn('Redis has no broker epoch; rebuilding queue state from Postgres');
-      const restored = await this.repair();
+      const restored = await inSpan('broker repair', () => this.repair());
       await this.redis.set(EPOCH_KEY, new Date().toISOString());
       this.log.warn(restored, 'Broker state rebuilt');
       return true;

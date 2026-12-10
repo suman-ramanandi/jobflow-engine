@@ -2,11 +2,15 @@ import { DelayedError, type Job as BullJob, UnrecoverableError } from 'bullmq';
 import { Prisma, type Job, type JobStatus, type PrismaClient } from '@jobflow/db';
 import {
   computeBackoffDelay,
+  contextFromCarrier,
   eventData,
+  inSpan,
+  SpanKind,
   recordEvent,
   type BackoffPolicy,
   type BullJobData,
 } from '@jobflow/shared';
+import type { Span } from '@opentelemetry/api';
 import type { Logger } from 'pino';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isPermanent, JobCancelledError, JobTimeoutError, UnknownJobError } from './errors';
@@ -55,15 +59,42 @@ export class JobProcessor {
 
   constructor(private readonly deps: ProcessorDeps) {}
 
-  async process(
+  /**
+   * One delivery of a job. The span continues the trace of whoever submitted it (API
+   * request or schedule tick), carried in the BullMQ job data.
+   */
+  process(
     bullJob: BullJob<BullJobData>,
     token: string | undefined,
     queueName: string,
+  ): Promise<unknown> {
+    return inSpan(`process ${bullJob.name}`, (span) => this.run(bullJob, token, queueName, span), {
+      kind: SpanKind.CONSUMER,
+      parent: contextFromCarrier(bullJob.data.trace),
+      attributes: {
+        'messaging.system': 'bullmq',
+        'messaging.destination.name': queueName,
+        'messaging.message.id': bullJob.id,
+        'jobflow.job.id': bullJob.id,
+        'jobflow.job.name': bullJob.name,
+        'jobflow.organization.id': bullJob.data.organizationId,
+      },
+      // Moving a job back to delayed is flow control, not a failure.
+      expected: (err) => err instanceof DelayedError,
+    });
+  }
+
+  private async run(
+    bullJob: BullJob<BullJobData>,
+    token: string | undefined,
+    queueName: string,
+    span: Span,
   ): Promise<unknown> {
     const jobId = bullJob.id as string;
     const offset = bullJob.data.attemptOffset ?? 0;
     const attempt = bullJob.attemptsMade + 1 + offset;
     const log = this.deps.log.child({ jobId, queue: queueName, attempt });
+    span.setAttribute('jobflow.job.attempt', attempt);
 
     let claimed: Claimed | null;
     try {
@@ -95,21 +126,23 @@ export class JobProcessor {
     let result: unknown;
     try {
       if (!handler) throw new UnknownJobError(job.name, queueName);
-      result = await runWithTimeout(
-        handler,
-        {
-          id: job.id,
-          name: job.name,
-          queue: { id: job.queueId, name: queueName },
-          organizationId: job.organizationId,
-          payload: job.payload as Record<string, unknown>,
-          attempt,
-          maxAttempts: job.maxAttempts,
-          signal: controller.signal,
-          log,
-        },
-        controller,
-        job.timeoutMs,
+      result = await inSpan(`handler ${job.name}`, () =>
+        runWithTimeout(
+          handler,
+          {
+            id: job.id,
+            name: job.name,
+            queue: { id: job.queueId, name: queueName },
+            organizationId: job.organizationId,
+            payload: job.payload as Record<string, unknown>,
+            attempt,
+            maxAttempts: job.maxAttempts,
+            signal: controller.signal,
+            log,
+          },
+          controller,
+          job.timeoutMs,
+        ),
       );
     } catch (err) {
       const durationMs = Math.round(performance.now() - started);
@@ -144,6 +177,7 @@ export class JobProcessor {
       throw new Error('Job succeeded but its result could not be recorded in Postgres');
     }
     if (!recorded) {
+      span.setAttribute('jobflow.job.superseded', true);
       log.warn('Another worker owns this job now; discarding this late result');
       return { superseded: true };
     }

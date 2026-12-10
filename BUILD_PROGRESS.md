@@ -63,10 +63,12 @@ Tracks the initial build against the project spec. Updated at the end of each ph
 
 - Organization invitations: hashed single-use tokens, expiry, revocation, email via
   SMTP, invite page in the dashboard
+- OpenTelemetry tracing in the API, worker and scheduler; trace context carried in the
+  job data so a job's worker spans join the request that submitted it; Collector and
+  Jaeger behind the `tracing` Compose profile
 
 ## Not done yet
 
-- OpenTelemetry tracing
 - Postgres row-level security as a second isolation layer
 - Playwright end-to-end tests in CI (the dashboard was smoke tested with Playwright by
   hand during the build)

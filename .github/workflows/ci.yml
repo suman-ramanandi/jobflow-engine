@@ -96,8 +96,10 @@ jobs:
           cache-from: type=gha,scope=dashboard
           cache-to: type=gha,mode=max,scope=dashboard
       - name: Start the stack and wait for it to be healthy
+        env:
+          OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
         run: |
-          docker compose up -d --no-build
+          docker compose --profile tracing up -d --no-build
           for i in $(seq 1 60); do
             curl -fsS http://localhost:8080/api/v1/ready && break
             sleep 3
@@ -105,9 +107,20 @@ jobs:
           curl -fsS http://localhost:8080/api/v1/ready
           curl -fsS http://localhost:8080/ > /dev/null
           docker compose ps
+      - name: Check that traces reach Jaeger
+        run: |
+          curl -s -o /dev/null -X POST http://localhost:8080/api/v1/auth/login \
+            -H 'content-type: application/json' -d '{"email":"nobody@example.com","password":"wrong-password"}'
+          for i in $(seq 1 20); do
+            services=$(curl -fsS http://localhost:16686/api/services || true)
+            echo "$services" | grep -q jobflow-api && echo "$services" | grep -q jobflow-scheduler && exit 0
+            sleep 3
+          done
+          echo "Jaeger services: $services"
+          exit 1
       - name: Logs on failure
         if: failure()
-        run: docker compose logs --no-color --tail 200
+        run: docker compose --profile tracing logs --no-color --tail 200
 
   audit:
     name: Dependency audit

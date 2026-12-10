@@ -1,6 +1,7 @@
 import { Queue, type ConnectionOptions, type JobsOptions } from 'bullmq';
 import type { Job as JobRecord, Queue as QueueRecord } from '@jobflow/db';
 import { LIMITS } from './queue-config';
+import { traceCarrier } from './tracing';
 
 export const BULL_PREFIX = 'jobflow';
 export const SCHEDULES_QUEUE = 'schedules';
@@ -13,6 +14,8 @@ export interface BullJobData {
   queueId: string;
   /** Attempts already used before this BullMQ job existed (re-enqueued after Redis lost it). */
   attemptOffset?: number;
+  /** W3C trace context of whoever submitted the job, so the worker's span joins that trace. */
+  trace?: Record<string, string>;
 }
 
 export function bullQueueName(queueId: string): string {
@@ -71,12 +74,14 @@ export class BullQueueRegistry {
   }
 
   async enqueue(job: JobRecord): Promise<void> {
+    const carrier = traceCarrier();
     await this.get(job.queueId).add(
       job.name,
       {
         organizationId: job.organizationId,
         queueId: job.queueId,
         ...(attemptsUsed(job) > 0 && { attemptOffset: attemptsUsed(job) }),
+        ...(carrier && { trace: carrier }),
       },
       bullJobOptions(job),
     );

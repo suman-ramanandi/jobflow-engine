@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@jobflow/db';
-import { BullQueueRegistry, submitJob } from '@jobflow/shared';
+import { annotateSpan, BullQueueRegistry, submitJob } from '@jobflow/shared';
 import { tenantScope, type Principal } from '../../common/auth/principal';
 import { keysetWhere, toPage } from '../../common/http/page';
 import { PrismaService } from '../../infra/prisma.service';
@@ -51,13 +51,16 @@ export class JobsService {
       throw new BadRequestException('Idempotency-Key must be 1 to 255 characters');
     }
     const queue = await this.queues.resolve(principal, dto);
-    return submitJob(this.prisma, this.registry, {
+    const result = await submitJob(this.prisma, this.registry, {
       queue,
       name: dto.name,
       payload: dto.payload as Prisma.InputJsonObject,
       idempotencyKey: dto.idempotencyKey ?? headerKey,
       options: dto.options,
     });
+    // Lets a trace backend find the request that created a job by its id.
+    annotateSpan({ 'jobflow.job.id': result.job.id, 'jobflow.job.created': result.created });
+    return result;
   }
 
   async list(principal: Principal, query: ListJobsQuery) {

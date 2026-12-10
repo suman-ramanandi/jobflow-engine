@@ -1,3 +1,4 @@
+import './tracing';
 import 'reflect-metadata';
 import { createApp } from './bootstrap';
 import { ENV, type Env } from './config/env';

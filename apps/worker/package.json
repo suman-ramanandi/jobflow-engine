@@ -17,6 +17,7 @@
   "dependencies": {
     "@jobflow/db": "workspace:*",
     "@jobflow/shared": "workspace:*",
+    "@opentelemetry/api": "1.10.0",
     "bullmq": "^5.61.0",
     "pino": "^9.11.0",
     "prom-client": "^15.1.3",

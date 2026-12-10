@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './tracing';
 import { resolve } from 'node:path';
 import { loadWorkerConfig } from './config';
 import { runWorker } from './index';

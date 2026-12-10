@@ -1,9 +1,12 @@
+import './tracing';
 import { Queue, Worker } from 'bullmq';
 import { createPrismaClient } from '@jobflow/db';
 import {
   BULL_PREFIX,
   BullQueueRegistry,
   createRedis,
+  flushTraces,
+  inSpan,
   MAINTENANCE_QUEUE,
   SCHEDULES_QUEUE,
   ScheduleSync,
@@ -42,14 +45,21 @@ async function main(): Promise<void> {
   const maintenance = new Maintenance(prisma, registry, scheduleSync, config, log, brokerRepair);
   await upsertMaintenanceSchedulers(maintenanceQueue);
 
-  const tickWorker = new Worker<ScheduleTick>(SCHEDULES_QUEUE, (job) => runner.fire(job), {
-    connection: redis,
-    prefix: BULL_PREFIX,
-    concurrency: 10,
-  });
+  const tickWorker = new Worker<ScheduleTick>(
+    SCHEDULES_QUEUE,
+    (job) =>
+      inSpan('schedule tick', () => runner.fire(job), {
+        attributes: { 'jobflow.schedule.id': job.data.scheduleId },
+      }),
+    {
+      connection: redis,
+      prefix: BULL_PREFIX,
+      concurrency: 10,
+    },
+  );
   const maintenanceWorker = new Worker(
     MAINTENANCE_QUEUE,
-    (job) => maintenance.run(job.name as MaintenanceTask),
+    (job) => inSpan(`maintenance ${job.name}`, () => maintenance.run(job.name as MaintenanceTask)),
     {
       connection: redis,
       prefix: BULL_PREFIX,
@@ -90,6 +100,7 @@ async function main(): Promise<void> {
     await Promise.all([maintenanceQueue.close(), scheduleSync.close(), registry.close()]);
     redis.disconnect();
     await prisma.$disconnect();
+    await flushTraces();
     process.exit(0);
   };
   process.once('SIGTERM', () => void shutdown('SIGTERM'));

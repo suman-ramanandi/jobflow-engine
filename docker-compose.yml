@@ -13,6 +13,10 @@ x-server: &server
     DATABASE_URL: postgresql://${POSTGRES_USER:-jobflow}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-jobflow}?schema=public
     REDIS_URL: redis://redis:6379
     LOG_LEVEL: ${LOG_LEVEL:-info}
+    # Tracing is off while this is empty. With the `tracing` profile: http://otel-collector:4318
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1}
+    JOBFLOW_VERSION: ${JOBFLOW_VERSION:-local}
 
 services:
   postgres:
@@ -170,6 +174,24 @@ services:
       - prometheus-data:/prometheus
     ports:
       - '127.0.0.1:9090:9090'
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: ['tracing']
+    restart: unless-stopped
+    command: ['--config=/etc/otelcol/collector.yaml']
+    volumes:
+      - ./infrastructure/otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+    depends_on:
+      - jaeger
+
+  # Trace UI on http://localhost:16686
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ['tracing']
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:16686:16686'
 
 volumes:
   postgres-data:

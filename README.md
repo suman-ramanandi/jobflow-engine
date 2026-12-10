@@ -70,7 +70,8 @@ a fresh organization.
 
 That starts Postgres, Redis, the API, one worker (running the example handlers),
 the scheduler, the dashboard and Mailpit (http://localhost:8025, catches the example
-emails). Add `--profile monitoring` for a Prometheus on http://localhost:9090.
+emails). Add `--profile monitoring` for a Prometheus on http://localhost:9090, and
+`--profile tracing` for an OpenTelemetry Collector and Jaeger (see [tracing](docs/operations/tracing.md)).
 
 To get some data to look at:
 
@@ -211,7 +212,7 @@ packages/
 examples/       example handlers and producer
 scripts/benchmark/
 tests/          system and failure tests
-infrastructure/ Dockerfiles, nginx, Prometheus
+infrastructure/ Dockerfiles, nginx, Prometheus, OpenTelemetry Collector
 docs/           architecture, ADRs, API notes, deployment
 ```
 
@@ -222,6 +223,7 @@ docs/           architecture, ADRs, API notes, deployment
 - [Decision records](docs/adr)
 - [API notes](docs/api/README.md): auth, envelopes, errors, pagination, live events
 - [Deploying on an Ubuntu VPS](docs/deployment/ubuntu-vps.md)
+- [Tracing](docs/operations/tracing.md): OpenTelemetry setup and what the spans show
 - [Development](docs/development/README.md)
 - [Benchmark](scripts/benchmark/README.md)
 - [Engineering audit](docs/audit/ENGINEERING_AUDIT.md), with
@@ -231,8 +233,6 @@ docs/           architecture, ADRs, API notes, deployment
 
 ## Known limitations
 
-- No OpenTelemetry tracing yet. Requests carry an `X-Request-Id` that shows up in logs
-  and audit entries, and there are Prometheus metrics, but no spans.
 - Queue concurrency is enforced globally through BullMQ, but each worker process also
   has its own `WORKER_CONCURRENCY` per queue; the lower of the two wins.
 - Handler timeouts abort the signal and fail the job; they can't stop code that

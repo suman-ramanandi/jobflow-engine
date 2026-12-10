@@ -7,3 +7,4 @@ export * from './queue-config';
 export * from './redis';
 export * from './schedules';
 export * from './stable-json';
+export * from './tracing';
