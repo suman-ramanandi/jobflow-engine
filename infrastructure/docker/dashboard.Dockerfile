@@ -11,7 +11,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 COPY apps/dashboard apps/dashboard
 RUN pnpm --filter @jobflow/dashboard build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.29-alpine
 COPY infrastructure/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/dashboard/dist/dashboard/browser /usr/share/nginx/html
 EXPOSE 80
