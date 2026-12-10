@@ -6,7 +6,7 @@ evidence. Every bug listed as fixed has a test that was run against the original
 and against the fix. Where that wasn't possible it says so.
 
 Companion documents: [SECURITY_AUDIT.md](SECURITY_AUDIT.md),
-[SCALABILITY_AUDIT.md](SCALABILITY_AUDIT.md), [INTERVIEW_GUIDE.md](INTERVIEW_GUIDE.md).
+[SCALABILITY_AUDIT.md](SCALABILITY_AUDIT.md), [INTERVIEW_GUIDE.md](../INTERVIEW_GUIDE.md).
 
 ## How it was checked
 

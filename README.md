@@ -35,9 +35,9 @@ flowchart LR
 
 ## What's in the box
 
-- **API** (`apps/api`): auth, organizations and roles, applications and API keys,
-  queues, jobs, schedules, dead letter queue, metrics, audit log, live events over
-  Socket.IO. OpenAPI docs at `/api/docs`.
+- **API** (`apps/api`): auth, organizations, roles and email invitations, applications
+  and API keys, queues, jobs, schedules, dead letter queue, metrics, audit log, live
+  events over Socket.IO. OpenAPI docs at `/api/docs`.
 - **Worker runtime** (`apps/worker`): runs your handlers with per-queue concurrency,
   timeouts, cancellation, heartbeats, stalled-job recovery and graceful shutdown.
   Also usable as a library (`runWorker(handlers)`).
@@ -49,8 +49,28 @@ flowchart LR
   idempotency keys built in.
 - **Examples** (`examples`): email (nodemailer), image thumbnails (sharp) and a report
   worker, plus a producer script.
-- **Benchmark** (`scripts/benchmark`): measures throughput and latency against a real
-  stack. No numbers are published here; run it on your hardware.
+- **Benchmark** (`scripts/benchmark`): measures throughput, latency, backlog and
+  resource use against a real stack. One recorded run, with its hardware, is in
+  [docs/benchmarks](docs/benchmarks/2026-12-10-single-vm.md).
+
+Under the hood: Postgres is the source of truth and Redis (BullMQ) only delivers jobs,
+so a wiped Redis is rebuilt from Postgres; events go through a transactional outbox;
+tenants are isolated in application code and again by Postgres row-level security; and
+OpenTelemetry traces follow a job from the HTTP request into the worker. The
+[system design](docs/SYSTEM_DESIGN.md) covers the reasoning and the failure modes.
+
+## Screenshots
+
+Taken from a local stack running the example handlers (`docs/images/`).
+
+|                                                |                                                           |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| ![Overview](docs/images/overview.png)          | ![Jobs](docs/images/jobs.png)                             |
+| Overview: counts, throughput and latency, live | Jobs, filterable by status, queue and name                |
+| ![Job detail](docs/images/job-detail.png)      | ![Dead letter queue](docs/images/dead-letter.png)         |
+| A job's payload, result, attempts and timeline | Dead letters with their reason, retried singly or in bulk |
+| ![Workers](docs/images/workers.png)            | ![Members](docs/images/members.png)                       |
+| Workers with heartbeat and load                | Members, roles and pending invitations                    |
 
 ## Quick start (Docker)
 
@@ -157,6 +177,28 @@ Things worth knowing:
 - On SIGTERM the worker stops taking jobs and waits up to `WORKER_SHUTDOWN_TIMEOUT_MS`
   for running ones.
 
+## When things fail
+
+| What breaks                             | What JobFlow does                                                                                  |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A worker dies mid-job                   | The lock expires, the attempt is marked stalled, another worker runs the job                       |
+| A worker freezes and wakes up late      | Its result is discarded; only the current claim can record an outcome                              |
+| The API dies between commit and enqueue | The scheduler re-enqueues the job within 30 s                                                      |
+| Redis loses its data                    | The scheduler notices within 15 s and rebuilds queues, schedules and unfinished jobs from Postgres |
+| Postgres blips during a job             | The worker retries recording the result for up to 2 minutes                                        |
+| A handler keeps failing                 | Retries with backoff, then the dead letter queue with every attempt's error                        |
+
+Each row has a test in `tests/system` except where the
+[system design](docs/SYSTEM_DESIGN.md#failure-modes) says otherwise.
+
+## Deployment
+
+The Compose file is the reference deployment: one host, nginx in front, Postgres and
+Redis in containers with volumes. [Deploying on an Ubuntu VPS](docs/deployment/ubuntu-vps.md)
+walks through TLS, backups and upgrades. If you run Redis yourself, keep the settings
+Compose uses (`noeviction` and AOF): an evicted key is a lost job or lock. Scale workers
+with `docker compose up -d --scale worker=N`.
+
 ## Local development
 
 Node 22 and pnpm 10 (`corepack enable`), plus Postgres 16 and Redis 7. The easiest way
@@ -182,8 +224,9 @@ More in [docs/development](docs/development/README.md).
 ## Tests
 
 ```sh
-pnpm test               # unit tests, no services needed
-pnpm test:integration   # API + full system tests, needs Postgres and Redis
+pnpm test                         # unit tests, no services needed
+pnpm test:integration             # API + full system tests, needs Postgres and Redis
+pnpm --filter @jobflow/e2e e2e    # Playwright against a running stack (docker compose up)
 ```
 
 Integration tests use the `jobflow_test` database (override with `TEST_DATABASE_URL`)
@@ -210,6 +253,7 @@ packages/
   sdk/          @jobflow/sdk
   config/       shared tsconfig
 examples/       example handlers and producer
+e2e/            Playwright browser tests
 scripts/benchmark/
 tests/          system and failure tests
 infrastructure/ Dockerfiles, nginx, Prometheus, OpenTelemetry Collector
@@ -218,6 +262,7 @@ docs/           architecture, ADRs, API notes, deployment
 
 ## Documentation
 
+- [System design](docs/SYSTEM_DESIGN.md): goals, consistency, failure modes, limits
 - [Architecture](docs/architecture/README.md): components, job and worker lifecycles,
   retries, data model, event flow
 - [Decision records](docs/adr)
@@ -225,10 +270,11 @@ docs/           architecture, ADRs, API notes, deployment
 - [Deploying on an Ubuntu VPS](docs/deployment/ubuntu-vps.md)
 - [Tracing](docs/operations/tracing.md): OpenTelemetry setup and what the spans show
 - [Development](docs/development/README.md)
-- [Benchmark](scripts/benchmark/README.md)
+- [Benchmark](scripts/benchmark/README.md) and a [recorded run](docs/benchmarks/2026-12-10-single-vm.md)
 - [Engineering audit](docs/audit/ENGINEERING_AUDIT.md), with
   [security](docs/audit/SECURITY_AUDIT.md) and [scalability](docs/audit/SCALABILITY_AUDIT.md)
-  follow-ups and an [interview guide](docs/audit/INTERVIEW_GUIDE.md)
+  follow-ups; the [final audit](docs/FINAL_AUDIT.md)
+- [Interview guide](docs/INTERVIEW_GUIDE.md): the design questions and how to answer them
 - [Build progress](BUILD_PROGRESS.md)
 
 ## Known limitations
@@ -237,8 +283,9 @@ docs/           architecture, ADRs, API notes, deployment
   has its own `WORKER_CONCURRENCY` per queue; the lower of the two wins.
 - Handler timeouts abort the signal and fail the job; they can't stop code that
   ignores the signal.
-- The Docker images are built and smoke-tested in CI; the Compose stack has not been
-  load tested in a production setting.
+- The Docker images are built and smoke-tested in CI, and the browser tests run against
+  them; the only load numbers are from one shared 4-vCPU VM, not a production setup.
+- Shared (organization-less) workers' names and load are visible to every tenant.
 
 ## License
 

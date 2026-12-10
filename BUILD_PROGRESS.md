@@ -59,7 +59,7 @@ Tracks the initial build against the project spec. Updated at the end of each ph
 - README, architecture with diagrams, ADRs, API notes, VPS deployment guide,
   development guide, contributing and security policy
 
-## Hardening (in progress, see docs/FINAL_AUDIT.md)
+## Hardening (second audit, see docs/FINAL_AUDIT.md)
 
 - Organization invitations: hashed single-use tokens, expiry, revocation, email via
   SMTP, invite page in the dashboard
@@ -72,3 +72,5 @@ Tracks the initial build against the project spec. Updated at the end of each ph
   stack
 - Benchmark now samples backlog and per-service CPU/memory and can measure a backlog
   drain; a recorded run on a 4-vCPU VM is in docs/benchmarks
+- Portfolio docs: system design, interview guide (moved to docs/), README screenshots
+  taken from a running stack, failure-recovery and deployment sections

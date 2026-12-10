@@ -74,7 +74,9 @@ The application-level `tenantScope` stays; RLS is the net under it.
 
 ## Plan
 
-Each step is its own pull request with tests, merged before the next starts.
+Each step is its own commit with tests. Step 1 was PR #5; steps 2 to 6 waited for it to
+merge and went up together as PR #13, one commit per step, so they can still be reviewed
+one at a time.
 
 1. Audit report (this file), WebSocket revocation (A1), dashboard CSP (A6), CI
    permissions and Dependabot (A7), API key negative tests (A8).
@@ -95,3 +97,29 @@ lock loss, a result that couldn't be written). Only one run's outcome is recorde
 side effects of the others have already happened, so handlers must be idempotent, for
 example by keying external effects on the job id. Exactly-once execution is not claimed
 anywhere.
+
+## Commit authorship (A14)
+
+GitHub lists Claude as a contributor because the first 29 commits were authored as
+`Claude <noreply@anthropic.com>`: that was the identity the assistant committed with
+before anyone chose one. Contributor lists are built from commit authors (and from
+`Co-Authored-By` trailers on commits).
+
+What was decided, and why:
+
+- **Published history is not rewritten.** Changing the author on pushed commits means
+  force-pushing `main`, which breaks every clone and fork, and it would misstate who
+  wrote that code. The commits stay as they are.
+- **From the second audit on, commits are authored as Suman Ramanandi** (set in the
+  repository's local git config), with a `Co-Authored-By: Claude` trailer. That is what
+  happened: Suman owns and directs the work, and the assistant wrote much of the code.
+  Removing the trailer to change the contributor graph would be the same
+  misrepresentation in the other direction.
+- To keep committing that way on any machine, set the identity once per clone:
+
+  ```sh
+  git config user.name "Suman Ramanandi"
+  git config user.email "<the email on your GitHub account>"
+  ```
+
+  Commits written without the assistant simply have no trailer.
