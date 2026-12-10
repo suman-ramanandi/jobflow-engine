@@ -1,0 +1,23 @@
+{
+  "name": "@jobflow/examples",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Example job handlers and a producer script for JobFlow",
+  "main": "dist/handlers/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "worker": "JOBFLOW_HANDLER_MODULES=./dist/handlers/index.js jobflow-worker",
+    "produce": "node dist/producer.js"
+  },
+  "dependencies": {
+    "@jobflow/sdk": "workspace:*",
+    "@jobflow/worker": "workspace:*",
+    "nodemailer": "^6.10.1",
+    "sharp": "^0.34.4"
+  },
+  "devDependencies": {
+    "@jobflow/config": "workspace:*",
+    "@types/nodemailer": "^6.4.17"
+  }
+}

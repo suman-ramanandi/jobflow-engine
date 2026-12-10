@@ -1,7 +1,7 @@
 packages:
   - apps/*
   - packages/*
-  - examples/*
+  - examples
   - scripts/benchmark
 
 onlyBuiltDependencies:
@@ -12,3 +12,4 @@ onlyBuiltDependencies:
   - lmdb
   - msgpackr-extract
   - '@parcel/watcher'
+  - sharp
