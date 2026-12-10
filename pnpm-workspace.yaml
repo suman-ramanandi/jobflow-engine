@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  - packages/*
+  - examples/*
+  - scripts/benchmark
+
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - prisma
+  - esbuild
+  - lmdb
+  - msgpackr-extract
+  - '@parcel/watcher'
