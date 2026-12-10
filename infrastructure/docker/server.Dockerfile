@@ -42,7 +42,7 @@ RUN pnpm $SERVICES run build
 # scratch instead, then regenerate the Prisma client the reinstall threw away.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
   find . -name node_modules -type d -prune -exec rm -rf {} + \
-  && pnpm install --prod --frozen-lockfile --offline $SERVICES \
+  && pnpm install --prod --frozen-lockfile --prefer-offline $SERVICES \
   && pnpm --filter @jobflow/db exec prisma generate
 
 FROM base AS runtime
