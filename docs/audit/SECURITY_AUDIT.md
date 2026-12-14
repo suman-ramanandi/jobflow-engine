@@ -23,7 +23,7 @@ are fixed with tests. The remaining items are hardening.
 | S6  | Low      | Open   | Shared worker metadata and status events visible to every tenant |
 | S7  | Low      | Open   | No Content-Security-Policy on the dashboard                      |
 | S8  | Low      | Open   | CI token permissions not restricted; actions pinned by tag       |
-| S9  | Low      | Open   | Two tabs refreshing at once log the user out                     |
+| S9  | Low      | Fixed  | Two tabs refreshing at once log the user out                     |
 | S10 | Info     | Open   | Redis has no password; relies on the private compose network     |
 
 ## Fixed
@@ -106,6 +106,11 @@ token that was just rotated, which is treated as reuse and revokes the family (b
 reading `auth.service.ts`; within one tab refreshes are single-flight). It fails safe
 (logout), not open. Recommendation: accept the previous token for a few seconds and
 return the same successor.
+
+Fixed in the final audit (A12). Only hashes are stored, so the same successor can't be
+returned; instead a token rotated less than 10 s ago, presented by the same user agent
+while its successor is still live, gets a sibling token in the same family. Anything
+else is still treated as reuse. Tests: `apps/api/test/refresh-race.int-spec.ts`.
 
 ### S10. Redis authentication (Info)
 

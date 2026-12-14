@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { PrismaService } from '../src/infra/prisma.service';
 import { auth, register, startApp, type TestApp } from './helpers';
 
 function refreshCookie(res: request.Response): string {
@@ -67,7 +68,12 @@ describe('auth', () => {
     const second = refreshCookie(rotated);
     expect(second).not.toBe(first);
 
-    // Replaying the first token looks like theft: it fails and kills the newer token too.
+    // Replaying the first token after the short race window looks like theft: it fails
+    // and kills the newer token too.
+    await t.app.get(PrismaService).refreshToken.updateMany({
+      where: { revokedAt: { not: null }, replacedById: { not: null } },
+      data: { revokedAt: new Date(Date.now() - 60_000) },
+    });
     await request(t.http).post('/api/v1/auth/refresh').set('Cookie', first).expect(401);
     await request(t.http).post('/api/v1/auth/refresh').set('Cookie', second).expect(401);
   });

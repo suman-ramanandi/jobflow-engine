@@ -5,7 +5,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { MemberRole, TransactionClient } from '@jobflow/db';
+import type { MemberRole, RefreshToken, TransactionClient } from '@jobflow/db';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import type { UserPrincipal } from '../../common/auth/principal';
@@ -15,6 +15,9 @@ import { ENV, type Env } from '../../config/env';
 import { PrismaService } from '../../infra/prisma.service';
 import type { LoginDto, RegisterDto } from './auth.dto';
 import { hashPassword, verifyPassword } from './password';
+
+/** How long a just-rotated refresh token still works for a concurrent request. */
+const REFRESH_REUSE_GRACE_MS = 10_000;
 
 export interface ClientInfo {
   userAgent?: string;
@@ -115,7 +118,7 @@ export class AuthService {
     const stored = await this.prisma.refreshToken.findUnique({ where: { tokenHash: hash } });
     if (!stored) throw new UnauthorizedException('Invalid refresh token');
 
-    if (stored.revokedAt) {
+    if (stored.revokedAt && !(await this.inReuseGrace(stored, client))) {
       await this.revokeFamily(stored.familyId);
       throw new UnauthorizedException('Refresh token reuse detected; please sign in again');
     }
@@ -131,9 +134,17 @@ export class AuthService {
       throw new UnauthorizedException('No longer a member of this organization');
     }
 
+    const session = this.buildSession(membership.organizationId, membership.role, stored.userId);
+
+    // A second tab presenting the token we just rotated: give it its own successor in
+    // the same family rather than treating it as theft.
+    if (stored.revokedAt) {
+      await this.persistRefreshToken(this.prisma, session, stored.userId, stored.familyId, client);
+      return session;
+    }
+
     // The conditional update makes rotation race-safe: of two concurrent refreshes
     // with the same token, only one sees revokedAt still null.
-    const session = this.buildSession(membership.organizationId, membership.role, stored.userId);
     const rotated = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.refreshToken.updateMany({
         where: { id: stored.id, revokedAt: null },
@@ -150,12 +161,31 @@ export class AuthService {
       await tx.refreshToken.update({ where: { id: stored.id }, data: { replacedById: next } });
       return session;
     });
+    if (rotated) return rotated;
 
-    if (!rotated) {
+    // Lost the race to a concurrent refresh with the same token: same grace rules.
+    const current = await this.prisma.refreshToken.findUniqueOrThrow({ where: { id: stored.id } });
+    if (!(await this.inReuseGrace(current, client))) {
       await this.revokeFamily(stored.familyId);
       throw new UnauthorizedException('Refresh token reuse detected; please sign in again');
     }
-    return rotated;
+    await this.persistRefreshToken(this.prisma, session, stored.userId, stored.familyId, client);
+    return session;
+  }
+
+  /**
+   * Two tabs share one cookie, so both can refresh with the same token at the same
+   * moment. A token rotated in the last few seconds, by the same browser, whose
+   * successor is still live, is a race rather than a replay.
+   */
+  private async inReuseGrace(token: RefreshToken, client: ClientInfo): Promise<boolean> {
+    if (!token.revokedAt || !token.replacedById) return false;
+    if (Date.now() - token.revokedAt.getTime() > REFRESH_REUSE_GRACE_MS) return false;
+    if ((token.userAgent ?? undefined) !== client.userAgent?.slice(0, 512)) return false;
+    const successor = await this.prisma.refreshToken.findUnique({
+      where: { id: token.replacedById },
+    });
+    return !!successor && !successor.revokedAt;
   }
 
   async logout(token: string | undefined): Promise<void> {
