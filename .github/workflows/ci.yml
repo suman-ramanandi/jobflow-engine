@@ -111,8 +111,9 @@ jobs:
         run: |
           curl -s -o /dev/null -X POST http://localhost:8080/api/v1/auth/login \
             -H 'content-type: application/json' -d '{"email":"nobody@example.com","password":"wrong-password"}'
+          # Jaeger 2.x serves the v3 query API; the older /api/services is gone.
           for i in $(seq 1 20); do
-            services=$(curl -fsS http://localhost:16686/api/services || true)
+            services=$(curl -fsS http://localhost:16686/api/v3/services || true)
             echo "$services" | grep -q jobflow-api && echo "$services" | grep -q jobflow-scheduler && exit 0
             sleep 3
           done
