@@ -14,9 +14,24 @@ class ListWorkersQuery {
   status?: WorkerStatus;
 }
 
-/** Workers with no organization are shared infrastructure and visible to every tenant. */
+/**
+ * Workers with no organization are shared infrastructure. Every tenant sees them, but only
+ * as capacity: who runs them and how busy other tenants keep them is not theirs to see.
+ */
 function visibleTo(principal: Principal): Prisma.WorkerWhereInput {
   return { OR: [{ organizationId: principal.organizationId }, { organizationId: null }] };
+}
+
+type WorkerView = Omit<Worker, 'hostname' | 'pid' | 'processedCount' | 'failedCount'> & {
+  shared: boolean;
+  hostname: string | null;
+  pid: number | null;
+  processedCount: number | null;
+  failedCount: number | null;
+};
+
+function withUtilization(w: WorkerView) {
+  return { ...w, utilization: w.concurrency ? w.activeJobs / w.concurrency : 0 };
 }
 
 @ApiTags('workers')
@@ -32,11 +47,15 @@ export class WorkersController {
       orderBy: [{ status: 'asc' }, { lastHeartbeatAt: 'desc' }],
       take: 500,
     });
-    const own = await this.ownQueueIds(principal, workers);
-    return workers.map((w) => ({
-      ...this.redact(w, own),
-      utilization: w.concurrency ? w.activeJobs / w.concurrency : 0,
-    }));
+    const shared = workers.filter((w) => !w.organizationId);
+    const [own, activeByWorker] = await Promise.all([
+      this.ownQueueIds(principal, workers),
+      this.ownActiveJobs(
+        principal,
+        shared.map((w) => w.id),
+      ),
+    ]);
+    return workers.map((w) => withUtilization(this.redact(w, own, activeByWorker.get(w.id) ?? 0)));
   }
 
   @Get(':id')
@@ -66,18 +85,43 @@ export class WorkersController {
       }),
     ]);
 
+    const own = await this.ownQueueIds(principal, [worker]);
     return {
-      ...this.redact(worker, await this.ownQueueIds(principal, [worker])),
-      utilization: worker.concurrency ? worker.activeJobs / worker.concurrency : 0,
+      ...withUtilization(this.redact(worker, own, currentJobs.length)),
       currentJobs,
       recentExecutions,
     };
   }
 
-  /** A shared worker's queue list names other tenants' queues; keep only the caller's. */
-  private redact(worker: Worker, own: Set<string>): Worker {
-    if (worker.organizationId) return worker;
-    return { ...worker, queueIds: worker.queueIds.filter((id) => own.has(id)) };
+  private redact(worker: Worker, own: Set<string>, ownActive: number): WorkerView {
+    if (worker.organizationId) return { ...worker, shared: false };
+    return {
+      ...worker,
+      shared: true,
+      name: 'Shared worker',
+      hostname: null,
+      pid: null,
+      queueIds: worker.queueIds.filter((id) => own.has(id)),
+      activeJobs: ownActive,
+      processedCount: null,
+      failedCount: null,
+      cpuPercent: null,
+      memoryRssMb: null,
+    };
+  }
+
+  private async ownActiveJobs(principal: Principal, workerIds: string[]) {
+    if (!workerIds.length) return new Map<string, number>();
+    const rows = await this.prisma.job.groupBy({
+      by: ['workerId'],
+      where: {
+        organizationId: principal.organizationId,
+        status: 'ACTIVE',
+        workerId: { in: workerIds },
+      },
+      _count: { _all: true },
+    });
+    return new Map(rows.map((r) => [r.workerId!, r._count._all]));
   }
 
   private async ownQueueIds(principal: Principal, workers: Worker[]): Promise<Set<string>> {

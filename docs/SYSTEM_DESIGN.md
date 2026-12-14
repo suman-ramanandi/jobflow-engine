@@ -93,8 +93,8 @@ Application code scopes every query to the principal's organization (and applica
 for API keys); foreign ids are 404. Under that, Postgres row-level security limits each
 signed-in request to its organization's rows, failing closed if the context is missing
 (ADR 0010). Workers and the scheduler run as the owner role because they work across
-tenants by design. Shared workers (no organization) are visible to every tenant; that
-is a known gap, not an accident.
+tenants by design. Shared workers (no organization) are visible to every tenant, but
+only as anonymous capacity: no hostname, pid or other tenants' load.
 
 ## Scale and limits
 

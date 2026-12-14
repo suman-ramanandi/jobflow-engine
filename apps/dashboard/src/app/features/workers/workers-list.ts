@@ -54,7 +54,7 @@ import { StatusBadge } from '../../shared/status-badge';
                       w.name
                     }}</a>
                     <p class="muted text-xs">
-                      {{ w.hostname }} · pid {{ w.pid }} ·
+                      {{ w.shared ? 'shared capacity' : w.hostname + ' · pid ' + w.pid }} ·
                       {{ w.queueIds.length ? w.queueIds.length + ' queue(s)' : 'all queues' }}
                     </p>
                   </td>

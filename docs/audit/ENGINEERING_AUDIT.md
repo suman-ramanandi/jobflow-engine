@@ -200,7 +200,7 @@ queues.
 
 **Fix** (`0845bff`). For shared workers the list is filtered to the caller's queues.
 
-**Verification.** `does not show other tenants' queues on a shared worker` passes. It
+**Verification.** `does not show other tenants' queues on a shared worker` (now part of `shows a shared worker only as anonymous capacity`) passes. It
 was not run against the old code; the old controller returned the column unfiltered.
 
 ### F10. The dashboard throughput chart scanned every execution (Low, performance)
@@ -227,7 +227,7 @@ including the remaining limits.
 | O2  | Medium   | Overview and queue health counts scan all of a tenant's jobs (`GROUP BY status`): 82 ms at 500k, linear growth.          | Maintain per-queue counters, or cache the overview for a few seconds per org.                                |
 | O3  | Low      | Name search with no match sequentially scans the tenant's jobs (139 ms at 500k).                                         | `pg_trgm` GIN index on `name`, or restrict search to prefix match.                                           |
 | O4  | Low      | Refresh from two tabs at once trips reuse detection and logs the user out (by reading `auth.service.ts`).                | Fixed later: 10 s grace window for the same browser (SECURITY_AUDIT S9).                                     |
-| O5  | Low      | Shared worker hostname, pid, load and counters are visible to all tenants; their status events go to every organization. | Show shared workers as anonymous capacity, or keep them out of tenant views.                                 |
+| O5  | Low      | Shared worker hostname, pid, load and counters are visible to all tenants; their status events go to every organization. | Fixed later: shared workers are anonymous capacity (SECURITY_AUDIT S6).                                      |
 | O6  | Low      | Dashboard is served without a Content-Security-Policy (the API has one via helmet).                                      | Add a CSP in nginx with a hash for the inline theme script.                                                  |
 | O7  | Low      | CI has no `permissions:` block, actions are pinned by tag rather than SHA, no Dependabot/Renovate.                       | `permissions: contents: read`, pin actions by SHA, add Renovate.                                             |
 | O8  | Low      | Partial Redis data loss is not detected (only a full wipe is).                                                           | Keep `noeviction` + AOF; alert on `evicted_keys > 0`.                                                        |

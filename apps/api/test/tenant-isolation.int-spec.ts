@@ -266,31 +266,50 @@ describe('tenant isolation and roles', () => {
     expect(owners).toHaveLength(1);
   });
 
-  it("does not show other tenants' queues on a shared worker", async () => {
+  it('shows a shared worker only as anonymous capacity', async () => {
     const prisma = t.app.get(PrismaService);
     const worker = await prisma.worker.create({
       data: {
         id: randomUUID(),
-        name: 'shared',
-        hostname: 'box',
-        pid: 1,
+        name: 'ops-box-7',
+        hostname: 'ip-10-0-3-17',
+        pid: 4242,
         version: 'test',
         status: 'ONLINE',
         queueIds: [alice.queueId, bob.queueId],
         concurrency: 4,
+        activeJobs: 3,
+        processedCount: 900,
+        failedCount: 12,
+        cpuPercent: 80,
+        memoryRssMb: 300,
       },
     });
     try {
       const list = await request(t.http).get('/api/v1/workers').set(auth(bob.token)).expect(200);
-      const listed = (list.body.data as { id: string; queueIds: string[] }[]).find(
-        (w) => w.id === worker.id,
-      );
-      expect(listed?.queueIds).toEqual([bob.queueId]);
+      const listed = (list.body.data as Record<string, unknown>[]).find((w) => w.id === worker.id);
       const one = await request(t.http)
         .get(`/api/v1/workers/${worker.id}`)
         .set(auth(bob.token))
         .expect(200);
-      expect(one.body.data.queueIds).toEqual([bob.queueId]);
+
+      for (const view of [listed, one.body.data]) {
+        expect(view).toMatchObject({
+          shared: true,
+          name: 'Shared worker',
+          hostname: null,
+          pid: null,
+          queueIds: [bob.queueId],
+          concurrency: 4,
+          activeJobs: 0,
+          utilization: 0,
+          processedCount: null,
+          failedCount: null,
+          cpuPercent: null,
+          memoryRssMb: null,
+        });
+        expect(JSON.stringify(view)).not.toMatch(/ops-box-7|ip-10-0-3-17|4242/);
+      }
     } finally {
       await prisma.worker.delete({ where: { id: worker.id } });
     }

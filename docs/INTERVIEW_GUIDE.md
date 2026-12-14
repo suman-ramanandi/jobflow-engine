@@ -167,7 +167,6 @@ ones, because every real bug the audit found was in a scenario that had no test.
 ## Things to say before they find them
 
 - Delivery is at-least-once, not exactly-once. Say it first.
-- Shared workers' load and hostnames are visible to every tenant.
 - The dashboard's aggregate queries scan a tenant's history; fine at 500k jobs, not at
   50 million (fixes listed in the scalability audit).
 - The benchmark ran on one shared VM. It shows where the bottleneck is, not production

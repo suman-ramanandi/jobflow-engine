@@ -20,7 +20,7 @@ are fixed with tests. The remaining items are hardening.
 | S3  | Low      | Fixed  | Shared workers exposed other tenants' queue ids                  |
 | S4  | Low      | Fixed  | Idempotency-Key header not length-checked                        |
 | S5  | Medium   | Open   | Open WebSocket outlives a membership removal (up to 15 min)      |
-| S6  | Low      | Open   | Shared worker metadata and status events visible to every tenant |
+| S6  | Low      | Fixed  | Shared worker metadata and status events visible to every tenant |
 | S7  | Low      | Open   | No Content-Security-Policy on the dashboard                      |
 | S8  | Low      | Open   | CI token permissions not restricted; actions pinned by tag       |
 | S9  | Low      | Fixed  | Two tabs refreshing at once log the user out                     |
@@ -81,6 +81,12 @@ Workers without an organization are shared infrastructure. Every tenant sees the
 name, hostname, pid, CPU, memory and job counters, and `worker.*` events with
 `organizationId = null` are sent to every connected socket. It reveals load, not data.
 Recommendation: show shared workers to tenants only as aggregate capacity.
+
+Fixed: the workers API now returns a shared worker as "Shared worker" with no hostname
+or pid, no CPU, memory or lifetime counters, and `activeJobs` counting only the
+caller's own jobs on it. Org-less `worker.*` events reach sockets with the name and
+hostname removed. Verified by `shows a shared worker only as anonymous capacity`
+(integration) and `events.gateway.spec.ts` (unit).
 
 ### S7. Dashboard CSP (Low)
 
