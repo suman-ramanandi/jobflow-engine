@@ -39,7 +39,7 @@ import { StatusBadge } from '../../shared/status-badge';
         <app-stat
           label="Busy"
           [value]="w.activeJobs + ' / ' + w.concurrency"
-          [hint]="(w.utilization | percent) + ' of slots'"
+          [hint]="(w.utilization | percent) + (w.shared ? ' of slots, your jobs' : ' of slots')"
         />
         <app-stat label="Processed" [value]="w.processedCount | num" />
         <app-stat label="Failed attempts" [value]="w.failedCount | num" />
@@ -55,12 +55,14 @@ import { StatusBadge } from '../../shared/status-badge';
       </div>
 
       <section class="card mt-4 grid gap-x-8 gap-y-2 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-        <div>
-          <span class="muted">Host</span> <span class="float-right">{{ w.hostname }}</span>
-        </div>
-        <div>
-          <span class="muted">PID</span> <span class="float-right tabular-nums">{{ w.pid }}</span>
-        </div>
+        @if (!w.shared) {
+          <div>
+            <span class="muted">Host</span> <span class="float-right">{{ w.hostname }}</span>
+          </div>
+          <div>
+            <span class="muted">PID</span> <span class="float-right tabular-nums">{{ w.pid }}</span>
+          </div>
+        }
         <div>
           <span class="muted">Version</span> <span class="float-right">{{ w.version }}</span>
         </div>

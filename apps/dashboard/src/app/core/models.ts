@@ -169,16 +169,18 @@ export interface JobDetail extends JobSummary {
 export interface Worker {
   id: string;
   organizationId: string | null;
+  /** Shared workers come back anonymised: no host, pid or other tenants' load. */
+  shared: boolean;
   name: string;
-  hostname: string;
-  pid: number;
+  hostname: string | null;
+  pid: number | null;
   version: string;
   status: 'ONLINE' | 'DRAINING' | 'OFFLINE';
   queueIds: string[];
   concurrency: number;
   activeJobs: number;
-  processedCount: number;
-  failedCount: number;
+  processedCount: number | null;
+  failedCount: number | null;
   cpuPercent: number | null;
   memoryRssMb: number | null;
   startedAt: string;

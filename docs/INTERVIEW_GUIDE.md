@@ -81,18 +81,18 @@ Message-ID). JobFlow never claims exactly-once; it prevents duplicates it contro
 
 ## Design decisions and the trade-off behind each
 
-| Decision                                                  | Why                                                                   | What it costs                                                            |
-| --------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Postgres as source of truth, Redis as transport           | Durable history, SQL for the dashboard, Redis loss is survivable      | Every job costs about 20 Postgres statements; Postgres is the ceiling    |
-| Commit first, enqueue second                              | A job is never in Redis without a row; a crash in between is repaired | Up to 30 s delay for a job whose enqueue failed                          |
-| At-least-once delivery                                    | Exactly-once across a network needs the handler's cooperation         | Handlers must be idempotent                                              |
-| Claim plus fenced outcome writes                          | BullMQ locks expire; a frozen worker can wake up late                 | A late run's result is discarded, though its side effects happened       |
-| Transactional outbox                                      | Events and state can't disagree                                       | Extra write per transition; one relay at a time                          |
-| Row-level security under app scoping                      | A forgotten filter fails closed instead of leaking                    | A short transaction around each query on the request path                |
-| Trace context in the job payload                          | One trace from request to handler, across retries                     | A few bytes per job; re-enqueues by the scheduler join its trace instead |
-| Opaque refresh token in an httpOnly cookie, JWT in memory | XSS can't steal a long-lived credential; reuse is detectable          | Two tabs refreshing at once log out                                      |
-| Membership read on every user request                     | Role changes apply immediately                                        | One indexed query per dashboard request                                  |
-| API keys bound to one application                         | A leaked key reaches one app's queues                                 | Services spanning apps need several keys                                 |
+| Decision                                                  | Why                                                                   | What it costs                                                             |
+| --------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Postgres as source of truth, Redis as transport           | Durable history, SQL for the dashboard, Redis loss is survivable      | Every job costs about 20 Postgres statements; Postgres is the ceiling     |
+| Commit first, enqueue second                              | A job is never in Redis without a row; a crash in between is repaired | Up to 30 s delay for a job whose enqueue failed                           |
+| At-least-once delivery                                    | Exactly-once across a network needs the handler's cooperation         | Handlers must be idempotent                                               |
+| Claim plus fenced outcome writes                          | BullMQ locks expire; a frozen worker can wake up late                 | A late run's result is discarded, though its side effects happened        |
+| Transactional outbox                                      | Events and state can't disagree                                       | Extra write per transition; one relay at a time                           |
+| Row-level security under app scoping                      | A forgotten filter fails closed instead of leaking                    | A short transaction around each query on the request path                 |
+| Trace context in the job payload                          | One trace from request to handler, across retries                     | A few bytes per job; re-enqueues by the scheduler join its trace instead  |
+| Opaque refresh token in an httpOnly cookie, JWT in memory | XSS can't steal a long-lived credential; reuse is detectable          | A 10 s window where a just-rotated token still works for the same browser |
+| Membership read on every user request                     | Role changes apply immediately                                        | One indexed query per dashboard request                                   |
+| API keys bound to one application                         | A leaked key reaches one app's queues                                 | Services spanning apps need several keys                                  |
 
 ## Questions you should expect, with answers
 
@@ -154,10 +154,11 @@ rotated means someone else has it: the whole family is revoked. Stored as an HMA
 database leak can't mint sessions.
 
 **"Where would this fall over first at scale?"**
-Postgres writes per job, then the dashboard's aggregate queries, which scan a tenant's
-history (82 to 115 ms at 500k jobs). Show the table in
-[SCALABILITY_AUDIT.md](audit/SCALABILITY_AUDIT.md), then the fixes: counters table,
-partitioning by month, trigram index for search, sharding the outbox relay.
+Postgres writes per job, then the overview's status counts, which read every job of a
+tenant (about 50 ms at 500k jobs). The other aggregates were moved onto indexes and the
+overview is cached for 5 s per organization, so many tabs cost one query. Show the table
+in [SCALABILITY_AUDIT.md](audit/SCALABILITY_AUDIT.md), then the next fixes: a counters
+table, partitioning by month, sharding the outbox relay.
 
 **"What would you do differently?"**
 Treat the broker as rebuildable from day one (it was claimed but not implemented);
@@ -167,10 +168,8 @@ ones, because every real bug the audit found was in a scenario that had no test.
 ## Things to say before they find them
 
 - Delivery is at-least-once, not exactly-once. Say it first.
-- Shared workers' load and hostnames are visible to every tenant.
-- The dashboard's aggregate queries scan a tenant's history; fine at 500k jobs, not at
-  50 million (fixes listed in the scalability audit).
-- Two tabs refreshing a session at the same instant log the user out (fails safe).
+- The overview's status counts still scan a tenant's jobs; cached for 5 s, fine at 500k
+  jobs, not at 50 million (a counters table is the fix).
 - The benchmark ran on one shared VM. It shows where the bottleneck is, not production
   capacity.
 

@@ -129,11 +129,13 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
       return;
     }
 
-    // Events without an organization (shared worker status) go to everyone.
+    // Events without an organization (shared worker status) go to everyone, without
+    // saying which host they came from.
     const targets = event.organizationId
       ? this.server.sockets.adapter.rooms.get(`org:${event.organizationId}`)
       : new Set(this.server.sockets.sockets.keys());
     if (!targets) return;
+    if (!event.organizationId) event = anonymize(event);
 
     for (const id of targets) {
       const socket = this.server.sockets.sockets.get(id);
@@ -141,6 +143,14 @@ export class EventsGateway implements OnGatewayConnection, OnModuleInit, OnAppli
       if (socket && state && matches(state.filter, event)) socket.emit('event', event);
     }
   }
+}
+
+export function anonymize(event: PublishedEvent): PublishedEvent {
+  const { workerId, reason } = event.data as { workerId?: string; reason?: string };
+  return {
+    ...event,
+    data: { workerId, name: 'Shared worker', hostname: '', reason },
+  } as PublishedEvent;
 }
 
 function matches(filter: EventFilter, event: PublishedEvent): boolean {

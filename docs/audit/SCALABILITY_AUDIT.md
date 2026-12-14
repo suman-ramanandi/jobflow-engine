@@ -18,7 +18,7 @@ benchmark in `scripts/benchmark` was not run in this audit.
 | ------------------------------------------------------------- | -------------------------------------- | ------ | -------------------- |
 | Job list, first page (jobs page)                              | Index-only scan `(org, createdAt, id)` | 1 ms   | page size            |
 | Name search with matches                                      | Same index, filter                     | 0.3 ms | distance to matches  |
-| Name search with no match                                     | Parallel seq scan                      | 139 ms | tenant's job count   |
+| Name search with no match (before the trigram index, see P2)  | Parallel seq scan                      | 139 ms | tenant's job count   |
 | Dead letter list                                              | Index `(org, deadLetteredAt)`          | 0.7 ms | page size            |
 | Status counts (overview, `GROUP BY status`)                   | Parallel seq scan                      | 82 ms  | tenant's job count   |
 | Wait-time latency (overview, `Job.startedAt` in window)       | Parallel seq scan                      | 78 ms  | tenant's job count   |
@@ -45,11 +45,49 @@ job status (or a counter in Redis rebuilt from Postgres), and a few seconds of
 per-organization caching for the overview. For wait time, an index on
 `(organizationId, startedAt)` would turn the scan into a range read.
 
+**Partly fixed.** Re-measured on the same fresh 500k seed as P2 (after `VACUUM
+ANALYZE`, warm cache, third run):
+
+| Query                               | Before                    | After                               |
+| ----------------------------------- | ------------------------- | ----------------------------------- |
+| Wait time, 24 h window              | 124 ms, seq scan          | 59 ms, range on `(org, startedAt)`  |
+| Oldest waiting per queue (2 queues) | 57 ms, bitmap on 68k rows | 0.1 ms, one index probe per queue   |
+| Status counts (`GROUP BY status`)   | 48 ms, seq scan           | unchanged; cached                   |
+| Per-queue status counts             | 53 ms, seq scan           | unchanged (queue list and overview) |
+
+Wait time now grows with the jobs started inside the window, not with history. The
+oldest-waiting query became a `LATERAL ... ORDER BY "createdAt" LIMIT 1` per queue on
+the existing `(org, status, createdAt)` index. The overview result is cached for 5 s
+per organization and range in each API instance, and concurrent requests share one
+query, so ten open tabs and a burst of job events cost one run.
+
+The status counts were left as a scan on purpose. A counters table has to be updated
+in every transaction that changes a job's status (API, worker, scheduler, retention)
+and repaired when it drifts; at this project's scale the cache is enough. It is the
+next step if a tenant reaches tens of millions of retained jobs.
+
 ### P2. Name search falls back to a scan (Low)
 
 `contains` with `mode: 'insensitive'` is `ILIKE '%term%'`. When matches are recent it
 is fast because it walks the list index; when nothing matches it reads the whole
 tenant. **Recommendation:** `pg_trgm` GIN index on `Job.name`, or prefix search.
+
+**Fixed** with a `pg_trgm` GIN index on `Job.name` (migration
+`20261214090000_job_name_trigram`). Re-measured on a fresh seed of the same shape
+(500,000 jobs, Postgres 16.15 on a 4-vCPU cloud container, default settings, warm
+cache, third run of each query, `EXPLAIN ANALYZE` of the list query with `LIMIT 51`):
+
+| Search term                          | Without index      | With index               |
+| ------------------------------------ | ------------------ | ------------------------ |
+| No match (`no-such-job`)             | 106 ms, seq scan   | 6 ms, bitmap on trigram  |
+| Rare match (`report-99`, 1,500 hits) | 100 ms, seq scan   | 14 ms, bitmap on trigram |
+| Common match (`invoice`)             | 0.3 ms, list index | 0.3 ms, list index       |
+| Two characters (`zz`)                | 87 ms, seq scan    | 96 ms, seq scan          |
+
+Terms shorter than three characters have no trigrams to look up and still scan. The
+index is not tenant-scoped, so in a shared database a term common in another tenant's
+jobs costs some extra heap rechecks; `btree_gin` with `(organizationId, name)` would
+fix that if it ever shows up.
 
 ### P3. Postgres writes per job (by reading)
 

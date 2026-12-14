@@ -65,11 +65,15 @@ export class QueueHealthService {
           AND j."queueId" IN (${Prisma.join(queueIds.map((id) => Prisma.sql`${id}::uuid`))})
           AND e.status <> 'CANCELLED'
         GROUP BY 1, 2`,
-      this.prisma.job.groupBy({
-        by: ['queueId'],
-        where: { organizationId, queueId: { in: queueIds }, status: 'WAITING' },
-        _min: { createdAt: true },
-      }),
+      // One index probe per queue; a GROUP BY with min() read every waiting job.
+      this.prisma.$queryRaw<{ queueId: string; createdAt: Date }[]>`
+        SELECT q.id AS "queueId", o."createdAt"
+        FROM unnest(${queueIds}::uuid[]) AS q(id)
+        CROSS JOIN LATERAL (
+          SELECT "createdAt" FROM "Job"
+          WHERE "organizationId" = ${organizationId}::uuid AND "queueId" = q.id AND status = 'WAITING'
+          ORDER BY "createdAt" LIMIT 1
+        ) o`,
       this.prisma.worker.findMany({
         where: { status: 'ONLINE', OR: [{ organizationId }, { organizationId: null }] },
         select: { queueIds: true },
@@ -82,7 +86,7 @@ export class QueueHealthService {
       if (row.ok) s.recent.succeeded += row.count;
       else s.recent.failed += row.count;
     }
-    for (const row of oldest) stats.get(row.queueId)!.oldestWaitingAt = row._min.createdAt;
+    for (const row of oldest) stats.get(row.queueId)!.oldestWaitingAt = row.createdAt;
     for (const [id, s] of stats) {
       const total = s.recent.succeeded + s.recent.failed;
       s.recent.failureRate = total === 0 ? 0 : s.recent.failed / total;

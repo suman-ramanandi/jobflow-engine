@@ -19,14 +19,40 @@ interface BucketRow {
   avg: number | null;
 }
 
+/**
+ * The overview polls and also reloads on every job event, from every open tab. Its
+ * aggregates cost tens of milliseconds at 500k jobs, so one result per organization and
+ * range is shared for a few seconds, and concurrent callers wait on the same query.
+ */
+const DASHBOARD_TTL_MS = 5_000;
+
+type Dashboard = Awaited<ReturnType<MetricsService['build']>>;
+
 @Injectable()
 export class MetricsService {
+  private readonly cache = new Map<string, { expires: number; value: Promise<Dashboard> }>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly queueHealth: QueueHealthService,
   ) {}
 
-  async dashboard(organizationId: string, range: Range) {
+  dashboard(organizationId: string, range: Range): Promise<Dashboard> {
+    const now = Date.now();
+    const key = `${organizationId}:${range}`;
+    const hit = this.cache.get(key);
+    if (hit && hit.expires > now) return hit.value;
+
+    for (const [k, entry] of this.cache) if (entry.expires <= now) this.cache.delete(k);
+    const value = this.build(organizationId, range);
+    this.cache.set(key, { expires: now + DASHBOARD_TTL_MS, value });
+    value.catch(() => {
+      if (this.cache.get(key)?.value === value) this.cache.delete(key);
+    });
+    return value;
+  }
+
+  private async build(organizationId: string, range: Range) {
     const { windowMs, bucket, bucketMs } = RANGES[range];
     const now = Date.now();
     // Align to bucket boundaries so consecutive polls produce the same buckets.
@@ -39,7 +65,8 @@ export class MetricsService {
       latency,
       queueLatency,
       distribution,
-      workers,
+      workerRows,
+      ownActive,
       recent,
       queues,
     ] = await Promise.all([
@@ -86,6 +113,7 @@ export class MetricsService {
         where: { OR: [{ organizationId }, { organizationId: null }], status: { not: 'OFFLINE' } },
         select: {
           id: true,
+          organizationId: true,
           name: true,
           status: true,
           activeJobs: true,
@@ -93,6 +121,11 @@ export class MetricsService {
           cpuPercent: true,
           memoryRssMb: true,
         },
+      }),
+      this.prisma.job.groupBy({
+        by: ['workerId'],
+        where: { organizationId, status: 'ACTIVE' },
+        _count: { _all: true },
       }),
       this.prisma.jobEvent.findMany({
         where: { organizationId },
@@ -123,6 +156,19 @@ export class MetricsService {
       healthCounts[report.health]++;
     }
 
+    // Shared workers count as capacity only; their name and load belong to the operator.
+    const activeOn = new Map(ownActive.map((r) => [r.workerId, r._count._all]));
+    const workers = workerRows.map(({ organizationId: orgId, ...w }) =>
+      orgId
+        ? w
+        : {
+            ...w,
+            name: 'Shared worker',
+            activeJobs: activeOn.get(w.id) ?? 0,
+            cpuPercent: null,
+            memoryRssMb: null,
+          },
+    );
     const capacity = workers.reduce((n, w) => n + w.concurrency, 0);
     const busy = workers.reduce((n, w) => n + w.activeJobs, 0);
 
