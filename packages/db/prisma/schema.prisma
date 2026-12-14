@@ -237,6 +237,7 @@ model Job {
   @@index([organizationId, deadLetteredAt(sort: Desc)])
   @@index([scheduleId, createdAt(sort: Desc)])
   @@index([status, enqueuedAt])
+  @@index([organizationId, startedAt])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 

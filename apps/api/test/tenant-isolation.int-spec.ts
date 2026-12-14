@@ -310,6 +310,19 @@ describe('tenant isolation and roles', () => {
         });
         expect(JSON.stringify(view)).not.toMatch(/ops-box-7|ip-10-0-3-17|4242/);
       }
+
+      const overview = await request(t.http)
+        .get('/api/v1/metrics?range=7d')
+        .set(auth(bob.token))
+        .expect(200);
+      const items = overview.body.data.workers.items as Record<string, unknown>[];
+      expect(items.find((w) => w.id === worker.id)).toMatchObject({
+        name: 'Shared worker',
+        activeJobs: 0,
+        cpuPercent: null,
+        memoryRssMb: null,
+      });
+      expect(JSON.stringify(items)).not.toMatch(/ops-box-7/);
     } finally {
       await prisma.worker.delete({ where: { id: worker.id } });
     }

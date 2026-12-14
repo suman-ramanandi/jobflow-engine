@@ -154,10 +154,11 @@ rotated means someone else has it: the whole family is revoked. Stored as an HMA
 database leak can't mint sessions.
 
 **"Where would this fall over first at scale?"**
-Postgres writes per job, then the dashboard's aggregate queries, which scan a tenant's
-history (82 to 115 ms at 500k jobs). Show the table in
-[SCALABILITY_AUDIT.md](audit/SCALABILITY_AUDIT.md), then the fixes: counters table,
-partitioning by month, trigram index for search, sharding the outbox relay.
+Postgres writes per job, then the overview's status counts, which read every job of a
+tenant (about 50 ms at 500k jobs). The other aggregates were moved onto indexes and the
+overview is cached for 5 s per organization, so many tabs cost one query. Show the table
+in [SCALABILITY_AUDIT.md](audit/SCALABILITY_AUDIT.md), then the next fixes: a counters
+table, partitioning by month, sharding the outbox relay.
 
 **"What would you do differently?"**
 Treat the broker as rebuildable from day one (it was claimed but not implemented);
@@ -167,8 +168,8 @@ ones, because every real bug the audit found was in a scenario that had no test.
 ## Things to say before they find them
 
 - Delivery is at-least-once, not exactly-once. Say it first.
-- The dashboard's aggregate queries scan a tenant's history; fine at 500k jobs, not at
-  50 million (fixes listed in the scalability audit).
+- The overview's status counts still scan a tenant's jobs; cached for 5 s, fine at 500k
+  jobs, not at 50 million (a counters table is the fix).
 - The benchmark ran on one shared VM. It shows where the bottleneck is, not production
   capacity.
 

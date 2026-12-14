@@ -103,10 +103,10 @@ only as anonymous capacity: no hostname, pid or other tenants' load.
   The API process and the shared CPU were the limits
   ([benchmark](benchmarks/2026-12-10-single-vm.md)).
 - **First bottleneck in production:** Postgres writes, about 20 statements over a job's
-  life. Then the dashboard's aggregate queries, which scan a tenant's history (82-115 ms
-  at 500k jobs).
-- **Next steps if it had to grow:** a counters table for the dashboard, monthly
-  partitions for jobs and events, a trigram index for search, more API instances for
+  life. Then the overview's status counts, which still read every job of a tenant (about
+  50 ms at 500k jobs); a 5 s shared cache keeps that to one query per organization.
+- **Next steps if it had to grow:** a counters table for the status counts, monthly
+  partitions for jobs and events, more API instances for
   submission, and sharding the outbox relay by organization. See the
   [scalability audit](audit/SCALABILITY_AUDIT.md).
 

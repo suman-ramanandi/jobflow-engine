@@ -36,7 +36,7 @@ authorization headers, cookies, passwords, tokens and key material.
 | A7  | Low      | CI jobs run with the repository's default token permissions; actions pinned to moving tags.                                                                                                                                                                           | `.github/workflows/ci.yml`                                  | `permissions: contents: read`, Dependabot for actions and npm                                      | Done    |
 | A8  | Low      | API key rotation, grace periods, expiry and malformed keys have no tests.                                                                                                                                                                                             | `api-keys.service.ts#rotate`; no test mentions it           | Negative tests for each                                                                            | Done    |
 | A9  | Low      | The benchmark exists but no measured numbers are documented, so performance claims can't be checked.                                                                                                                                                                  | `scripts/benchmark/README.md`                               | Run it, publish raw output with hardware and settings                                              | Done    |
-| A10 | Low      | Dashboard aggregate queries scan the tenant's history (82–115 ms at 500k jobs).                                                                                                                                                                                       | [SCALABILITY_AUDIT.md](audit/SCALABILITY_AUDIT.md) P1       | Per-queue counters or short per-org cache                                                          | Later   |
+| A10 | Low      | Dashboard aggregate queries scan the tenant's history (82–115 ms at 500k jobs).                                                                                                                                                                                       | [SCALABILITY_AUDIT.md](audit/SCALABILITY_AUDIT.md) P1       | Per-queue counters or short per-org cache                                                          | Done    |
 | A11 | Low      | Name search with no match scans the tenant's jobs (139 ms at 500k).                                                                                                                                                                                                   | SCALABILITY_AUDIT.md P2                                     | `pg_trgm` index                                                                                    | Done    |
 | A12 | Low      | Two tabs refreshing at the same instant revoke the session family (fails safe: logout).                                                                                                                                                                               | `auth.service.ts#refresh`                                   | Short grace window returning the same successor                                                    | Done    |
 | A13 | Low      | Shared (org-less) workers' hostnames and load are visible to every tenant.                                                                                                                                                                                            | `workers.controller.ts`                                     | Show shared workers as anonymous capacity                                                          | Done    |
@@ -87,8 +87,11 @@ one at a time.
 6. Benchmark run with published raw results (A9).
 7. Portfolio documentation: README, system design, interview guide, real screenshots.
 
-A10 to A13 are documented and deliberately left for later: they matter at a scale this
-project hasn't been run at.
+A10 to A13 were fixed afterwards in one follow-up PR: a refresh grace window for two
+tabs (A12), shared workers shown as anonymous capacity (A13), a trigram index for name
+search (A11), and indexes plus a 5 s overview cache for the dashboard (A10). The
+overview's status counts still scan a tenant's jobs; a counters table is the next step
+and is not worth its complexity at this project's scale.
 
 ## Delivery guarantees
 

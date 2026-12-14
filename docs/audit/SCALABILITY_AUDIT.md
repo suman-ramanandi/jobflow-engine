@@ -45,6 +45,27 @@ job status (or a counter in Redis rebuilt from Postgres), and a few seconds of
 per-organization caching for the overview. For wait time, an index on
 `(organizationId, startedAt)` would turn the scan into a range read.
 
+**Partly fixed.** Re-measured on the same fresh 500k seed as P2 (after `VACUUM
+ANALYZE`, warm cache, third run):
+
+| Query                               | Before                    | After                               |
+| ----------------------------------- | ------------------------- | ----------------------------------- |
+| Wait time, 24 h window              | 124 ms, seq scan          | 59 ms, range on `(org, startedAt)`  |
+| Oldest waiting per queue (2 queues) | 57 ms, bitmap on 68k rows | 0.1 ms, one index probe per queue   |
+| Status counts (`GROUP BY status`)   | 48 ms, seq scan           | unchanged; cached                   |
+| Per-queue status counts             | 53 ms, seq scan           | unchanged (queue list and overview) |
+
+Wait time now grows with the jobs started inside the window, not with history. The
+oldest-waiting query became a `LATERAL ... ORDER BY "createdAt" LIMIT 1` per queue on
+the existing `(org, status, createdAt)` index. The overview result is cached for 5 s
+per organization and range in each API instance, and concurrent requests share one
+query, so ten open tabs and a burst of job events cost one run.
+
+The status counts were left as a scan on purpose. A counters table has to be updated
+in every transaction that changes a job's status (API, worker, scheduler, retention)
+and repaired when it drifts; at this project's scale the cache is enough. It is the
+next step if a tenant reaches tens of millions of retained jobs.
+
 ### P2. Name search falls back to a scan (Low)
 
 `contains` with `mode: 'insensitive'` is `ILIKE '%term%'`. When matches are recent it
