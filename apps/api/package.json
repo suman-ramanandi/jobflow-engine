@@ -27,7 +27,7 @@
     "class-validator": "^0.14.2",
     "cookie-parser": "^1.4.7",
     "helmet": "^8.1.0",
-    "ioredis": "^5.8.1",
+    "ioredis": "^6.1.1",
     "nestjs-pino": "^4.4.1",
     "nodemailer": "^10.6.6",
     "pino": "^9.11.0",
