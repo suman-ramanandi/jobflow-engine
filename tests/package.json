@@ -16,7 +16,7 @@
     "@jobflow/worker": "workspace:*",
     "@nestjs/common": "^11.1.6",
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/sdk-trace": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.2.0",
     "@types/jest": "^29.5.14",
     "@types/supertest": "^6.0.3",
     "bullmq": "^5.61.0",
